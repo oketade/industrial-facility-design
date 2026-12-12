@@ -25,15 +25,21 @@ const sessionReadyP = new Promise(r => { sessionReady = r; });
 let result = scoreLayout({});
 let ui = null;                                     // challenge UI, created lazily
 let boardUnsub = null;
+// Free play (#practice): anyone can design on their own, without an admin or a round.
+// Uses its own draft and best score, never the challenge profile, room or submissions.
+let free = false;
+const draftKey = () => (free ? 'ifd.freeDraft' : 'ifd.draft');
 const submittedKey = () => `ifd.submitted.${session?.id || 'none'}`;
-const mySubmission = () => (session ? store.get(submittedKey(), null) : null);
+const mySubmission = () => (session && !free ? store.get(submittedKey(), null) : null);
 
 // =====================================================================
 // Screens + hash routing
 // =====================================================================
 function show(name) {
-  $$('.screen').forEach(s => s.classList.toggle('active', s.id === `screen-${name}`));
-  if (name === 'challenge') enterChallenge();
+  free = name === 'practice';
+  const screen = free ? 'challenge' : name;
+  $$('.screen').forEach(s => s.classList.toggle('active', s.id === `screen-${screen}`));
+  if (screen === 'challenge') enterChallenge();
   if (name === 'board') enterBoard(); else { boardUnsub?.(); boardUnsub = null; }
   if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
   syncRoom();
@@ -42,6 +48,7 @@ function route() {
   if (expired) return;
   const h = location.hash.slice(1);
   if (h === 'challenge' && profile) show('challenge');
+  else if (h === 'practice') show('practice');
   else if (h === 'board') show('board');
   else show('home');
 }
@@ -142,7 +149,7 @@ api.watchSession(s => {
       store.set('ifd.profile', null);
       $('#dlg-brief').open && $('#dlg-brief').close();
       $('#dlg-submit').open && $('#dlg-submit').close();
-      if (location.hash !== '#home' && location.hash !== '') location.hash = 'home';
+      if (!['#home', '', '#practice'].includes(location.hash)) location.hash = 'home';
       if (!firstLoad) toast('New round! Enter your team name to join.');
     }
   }
@@ -156,7 +163,7 @@ api.watchSession(s => {
     if (api.isChallenge(prev) !== api.isChallenge(s) || prev?.id !== s?.id) renderScorePanel();
     refreshSubmitState();
   }
-  if (ui && prev?.id === s?.id && prev?.status && prev.status !== s?.status && s?.status === 'open') toast('Submissions are now open!');
+  if (ui && !free && prev?.id === s?.id && prev?.status && prev.status !== s?.status && s?.status === 'open') toast('Submissions are now open!');
   const boardActive = $('#screen-board').classList.contains('active');
   if (boardActive && (prev?.id !== s?.id || prev?.revealed !== s?.revealed)) enterBoard();
   if (s?.revealed && !prev?.revealed) celebrateIfNeeded();
@@ -179,12 +186,12 @@ let room = null, roomSid = null, roomList = [], roomSent = '', roomTimer = 0, wa
 const seenInRoom = new Set();
 const onChallengeScreen = () => $('#screen-challenge').classList.contains('active');
 /** A round the presenter has not started yet (or, online, no session exists yet). */
-const mustWait = () => Boolean(profile) && sessionLoaded && (session ? session.status === 'lobby' : api.online);
+const mustWait = () => !free && Boolean(profile) && sessionLoaded && (session ? session.status === 'lobby' : api.online);
 const myRoomState = () => (mySubmission() ? 'submitted' : mustWait() ? 'waiting' : 'designing');
 
 function syncRoom() {
   const active = !$('#screen-home').classList.contains('active');
-  const sid = active && profile && session ? session.id : null;
+  const sid = active && !free && profile && session ? session.id : null;
   // Live race on the presenter screen: current score (never in a secret round).
   const live = () => (session && !api.isChallenge(session) && session.status !== 'lobby' ? {
     score: result.total,
@@ -260,7 +267,7 @@ async function autoSubmit() {
 
 // A new session starts from an empty site.
 function checkDraftSession() {
-  if (!session || !ui?.placement) return;
+  if (free || !session || !ui?.placement) return;
   const sid = store.get('ifd.draftSid', null);
   if (sid && sid !== session.id) {
     store.set('ifd.draftSid', session.id);
@@ -276,7 +283,7 @@ const fmtTime = ms => { const t = Math.ceil(ms / 1000); return `${Math.floor(t /
 let lastLeft = null;
 function tickTimer() {
   const el = $('#timer-chip');
-  const left = session?.status === 'open' ? api.timeLeft(session) : null;
+  const left = !free && session?.status === 'open' ? api.timeLeft(session) : null;
   if (left == null) { el.hidden = true; lastLeft = null; return; }
   el.hidden = false;
   el.querySelector('b').textContent = left > 0 ? fmtTime(left) : '0:00';
@@ -300,10 +307,23 @@ setInterval(tickTimer, 250);
 // Challenge screen
 // =====================================================================
 async function enterChallenge() {
-  if (!profile) { location.hash = 'home'; return; }
-  $('#chip-name').textContent = profile.name;
-  $('#chip-mode').textContent = effectiveMode() === 'solo' ? 'SOLO' : 'TEAM';
-  if (ui) { ui.world.requestRender(); return; }
+  if (!profile && !free) { location.hash = 'home'; return; }
+  $('#chip-name').textContent = free ? 'Free play' : profile.name;
+  $('#chip-mode').textContent = free ? 'PRACTICE' : effectiveMode() === 'solo' ? 'SOLO' : 'TEAM';
+  document.body.classList.toggle('free-play', free);
+  if (ui?.placement) {
+    if (ui.free !== free) {                              // switched between free play and the challenge
+      ui.free = free;
+      ui.placement.setReadOnly(false);
+      await ui.placement.setLayout(store.get(draftKey(), {}), { silent: true });
+      onLayoutChange(ui.placement.getLayout());
+      checkDraftSession();
+      renderScorePanel();
+      if (free) toast('🎯 Free play: design freely, your best score is kept on this device.');
+    }
+    ui.world.requestRender(); return;
+  }
+  if (ui) return;
 
   ui = { building: true };
   try {
@@ -318,18 +338,19 @@ async function enterChallenge() {
       onSelect: onSelectBuilding,
       onMode: onPlacementMode,
     });
-    ui = { world, campus, placement, tourIndex: -1 };
+    ui = { world, campus, placement, tourIndex: -1, free };
     buildCatalogue();
     bindChallengeControls();
     await placement.ready;
-    await placement.setLayout(store.get('ifd.draft', {}), { silent: true });
+    await placement.setLayout(store.get(draftKey(), {}), { silent: true });
     onLayoutChange(placement.getLayout());
     checkDraftSession();
     $('#loading').classList.add('done');
     world.views.overview();
     await Promise.race([sessionReadyP, new Promise(r => setTimeout(r, 8000))]);
     wasWaiting = mustWait();
-    if (wasWaiting) renderWaiting();                    // brief + tour come when the presenter presses Start
+    if (free) { if (!store.get('ifd.toured', false) && !Object.keys(placement.getLayout()).length) startTour(); else toast('🎯 Free play: design freely, your best score is kept on this device.'); }
+    else if (wasWaiting) renderWaiting();                    // brief + tour come when the presenter presses Start
     else if (!store.get(briefKey(), false)) openBrief();
     else if (!store.get('ifd.toured', false) && !Object.keys(placement.getLayout()).length) startTour();
   } catch (err) {
@@ -403,10 +424,17 @@ function renderSelIssue() {
 }
 
 function onLayoutChange(layout) {
-  store.set('ifd.draft', layout);
-  if (session) store.set('ifd.draftSid', session.id);
+  store.set(draftKey(), layout);
+  if (session && !free) store.set('ifd.draftSid', session.id);
   const prev = result.total;
   result = scoreLayout(layout);
+  if (free && result.complete && result.canSubmit) {
+    const best = store.get('ifd.freeBest', null);
+    if (!best || result.total > best.total) {
+      store.set('ifd.freeBest', { total: result.total, layout, at: Date.now() });
+      if (best) toast(`🎯 New personal best: ${result.total}!`);
+    }
+  }
   ui.placement.setIssues(result.issues);
   ui.campus?.setBlockedRoads(validateLayout(layout).roadHits.map(([, road]) => road));
   renderScoreChip(prev !== result.total);
@@ -426,7 +454,7 @@ function onLayoutChange(layout) {
   syncRoom();
 }
 
-const hideScore = () => api.resultsHidden(session);
+const hideScore = () => !free && api.resultsHidden(session);
 function renderScoreChip(bump = false) {
   const chip = $('#score-chip');
   const hidden = hideScore();
@@ -516,6 +544,14 @@ function refreshSubmitState() {
   const btn = $('#btn-submit'), note = $('#submit-note');
   const mine = mySubmission();
   let msg = '', warn = false, enabled = false, label = 'Submit design';
+  if (free) {
+    const best = store.get('ifd.freeBest', null);
+    msg = best ? `Free play · your best: ${best.total} (this device only)` : `Free play · place all ${BUILDINGS.length} facilities to set your best score.`;
+    label = '↺ Load my best'; enabled = Boolean(best) && best.total > result.total;
+    btn.disabled = !enabled; btn.textContent = label; note.textContent = msg; note.classList.remove('warn');
+    renderStepper();
+    return;
+  }
   const timeUp = session?.status === 'open' && api.timeLeft(session) === 0;
   if (mine) {
     msg = (mine.auto ? 'Submitted automatically at 0:00 ✓ ' : 'Submitted ✓ ') + (api.resultsHidden(session) ? 'Results are revealed at the end.' : `${mine.total} pts. Results after the reveal.`);
@@ -644,7 +680,14 @@ function tourGo(i) {
 function hideTour() { $('#tour').hidden = true; store.set('ifd.toured', true); }
 
 // ---------- Stage 4: submit ----------
+async function loadBest() {
+  const best = store.get('ifd.freeBest', null); if (!best) return;
+  await ui.placement.setLayout(best.layout);
+  onLayoutChange(ui.placement.getLayout());
+  toast(`Loaded your best layout (${best.total})`);
+}
 function openSubmit() {
+  if (free) { loadBest(); return; }
   if (mySubmission() || session?.revealed) { location.hash = 'board'; return; }
   if (!session || session.status !== 'open') { toast('Submissions are not open yet.', true); return; }
   if (api.timeLeft(session) === 0) { toast('Time is up: submissions are closed.', true); return; }

@@ -83,6 +83,7 @@ The `unreal/` folder holds only small scripts and GLBs. Do **not** upload an Unr
 6. Click **View** on any team to inspect its layout in 3D (with **Routes** turned on), or **Show reference solution** (95.6/100) to discuss trade-offs.
    - ✓ in the table means the score was re-calculated from the stored layout and matches.
 7. Press **🏆 Reveal winners** and step through with **Next ▶** (or Space). First come the **special awards** for teams outside the top 3, one per team, so they never give away the podium: 🏭 Best production flow, 🚚 Best logistics, 🛡️ Safest site, 📈 Biggest climber (half-time race position → final rank; needs this console open during the round), ⚡ Fastest finisher (first complete layout). Then 3rd, 2nd and 1st place, and every phone shows its own result. Afterwards the live page and every phone show the **podium (top 3) with the full ranking underneath**.
+9. **Free play** (no admin needed): the **🎯 Practise on my own** button on the home page opens the site with no waiting room and no timer, live score on, and the best score kept on that device only. It never appears on a leaderboard. Direct link: `index.html#practice`.
 8. After submitting, each team sees **their own design** (view only, with their score) instead of a waiting message; **View results** opens the podium and full list once you reveal.
 
 ## 4. Run it locally (for development)
