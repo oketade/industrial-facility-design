@@ -122,6 +122,7 @@
         <li data-stage="3"><button><b>3</b><span>Optimise</span></button></li>
         <li data-stage="4"><button><b>4</b><span>Submit</span></button></li>
       </ol>
+      <button class="btn ghost small brief-btn" id="btn-brief" title="Show the project brief again">Brief</button>
       <div class="timer-chip" id="timer-chip" hidden><span>⏱</span><b>0:00</b></div>
       <button class="score-chip" id="score-chip" title="Show or hide the score" aria-controls="score-dock">
         <span class="lbl">Score</span><span class="val" id="score-val">0</span><span class="max">/100</span>
@@ -196,6 +197,7 @@
           <div class="site-info">
             <p>A <b>240 m × 160 m</b> plot (3.8 ha) on a <b>5 m grid</b>. Staff arrive at the <b>main entrance</b> (south); trucks use the <b>truck gate</b> (east).</p>
             <button class="btn primary small full" id="btn-tour">▶ Take the site tour</button>
+            <button class="btn ghost small full" id="btn-brief2" style="margin-top:8px">Show the project brief</button>
             <ul class="legend">
               <li><i class="sw road"></i><div><b>Spine &amp; logistics roads</b><small>Fire-access network. Do not build on them (−15).</small></div></li>
               <li><i class="sw red"></i><div><b>High-voltage substation</b><small>Restricted. Keep a 15 m buffer.</small></div></li>
@@ -241,6 +243,50 @@
       <div id="board" class="board"></div>
     </main>
   </section>
+
+  <!-- ===================================================== PROJECT BRIEF (shown when the challenge starts) -->
+  <dialog id="dlg-brief" class="dialog brief" aria-labelledby="brief-title">
+    <form method="dialog">
+      <header class="brief-head">
+        <div>
+          <span class="brief-step" id="brief-step">Project brief</span>
+          <h2 id="brief-title">Project brief: new industrial campus</h2>
+          <p class="muted brief-site">Site: 240 m × 160 m (3.8 ha) · 5 m grid · 7 facilities to place</p>
+        </div>
+        <div class="brief-time"><span id="brief-time-lbl">Time remaining</span><b id="brief-time">—</b></div>
+      </header>
+      <blockquote class="brief-quote">“Your company has acquired land to construct a new industrial campus. You are responsible for designing the layout.
+        Your task is to position the facilities to achieve efficient production flow, logistics, safety and accessibility
+        while making the best use of the available land.”</blockquote>
+      <div class="brief-cols">
+        <section>
+          <h3>Your task</h3>
+          <ol class="brief-steps">
+            <li>Pick a facility in the left panel and click (or tap) the site to place it. On a laptop you can also drag it onto the map.</li>
+            <li>Drag placed buildings to move them. Press <kbd>R</kbd> or use <b>Rotate</b> so doors face the right way.</li>
+            <li>Keep the roads (fire access) and the restricted zones (red and yellow hatching) clear.</li>
+            <li id="brief-step4">Watch the live score on the right and refine your layout.</li>
+            <li id="brief-step5">Submit when submissions are open, before the timer runs out.</li>
+          </ol>
+        </section>
+        <section>
+          <h3>How you are scored</h3>
+          <table class="brief-table">
+            <tr><th>Production flow</th><td>Raw materials → production → finished goods, short and one-way</td><td class="pts">25</td></tr>
+            <tr><th>Logistics efficiency</th><td>Loading yard next to both warehouse docks and the truck gate</td><td class="pts">25</td></tr>
+            <tr><th>Safety</th><td>Industry away from offices, buffers to restricted zones, fire access</td><td class="pts">20</td></tr>
+            <tr><th>Space utilisation</th><td>Compact campus that leaves room to expand production</td><td class="pts">15</td></tr>
+            <tr><th>Accessibility</th><td>Admin and parking near the main entrance, maintenance near production</td><td class="pts">15</td></tr>
+          </table>
+          <p class="brief-pen">Penalties: building on a road −15 · in a restricted zone −10 · overlapping −10 · loading yard away from a road −5</p>
+        </section>
+      </div>
+      <footer class="brief-foot">
+        <span class="muted" id="brief-note">The timer is controlled by the presenter.</span>
+        <button class="btn primary" id="brief-begin" value="begin">Begin designing →</button>
+      </footer>
+    </form>
+  </dialog>
 
   <!-- ===================================================== SUBMIT DIALOG -->
   <dialog id="dlg-submit" class="dialog">

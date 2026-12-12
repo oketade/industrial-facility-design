@@ -522,3 +522,36 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
 }
+
+/* Project brief (shown when the challenge starts; "Brief" button reopens it) */
+.dialog.brief { width: min(900px, calc(100vw - 32px)); max-height: calc(100vh - 32px); padding: 28px 30px 24px; overflow-y: auto; }
+.brief-head { display: flex; justify-content: space-between; gap: 20px; align-items: flex-start; }
+.brief-step { font: 700 11.5px var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+.brief-head h2 { margin: 6px 0 2px; font-size: 24px; }
+.brief-site { margin: 0; font-size: 13px; }
+.brief-time { flex: none; display: flex; flex-direction: column; align-items: center; padding: 10px 16px; border: 1px solid var(--line-2); border-radius: 12px; background: var(--bg-2); }
+.brief-time span { font: 600 10.5px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.brief-time b { font: 700 30px/1.15 var(--mono); }
+.brief-quote { margin: 20px 0; padding: 16px 20px; border-left: 3px solid var(--accent); background: var(--bg-2); border-radius: 0 10px 10px 0; font-size: 15.5px; line-height: 1.6; color: #dfe6ee; }
+.brief-cols { display: grid; grid-template-columns: 1fr 1.15fr; gap: 28px; }
+.brief-cols h3 { margin: 0 0 10px; font: 700 12px var(--mono); letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.brief-steps { margin: 0; padding-left: 20px; display: grid; gap: 8px; font-size: 14px; line-height: 1.5; color: #dfe6ee; }
+.brief-steps kbd { font: 600 11px var(--mono); padding: 1px 6px; border: 1px solid var(--line-2); border-radius: 5px; }
+.brief-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.brief-table th, .brief-table td { padding: 8px 6px; border-bottom: 1px solid var(--line); text-align: left; vertical-align: top; }
+.brief-table th { white-space: nowrap; font-weight: 700; }
+.brief-table td { color: #c9d2dd; }
+.brief-table td.pts { font: 700 14px var(--mono); color: var(--accent); text-align: right; }
+.brief-pen { margin: 10px 0 0; font-size: 12.5px; color: #ff9a9d; }
+.brief-foot { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-top: 22px; }
+.brief-btn { height: 38px; }
+@media (max-width: 760px) {
+  .dialog.brief { padding: 20px 18px; }
+  .brief-cols { grid-template-columns: 1fr; gap: 18px; }
+  .brief-head h2 { font-size: 20px; }
+  .brief-time b { font-size: 22px; }
+  .brief-quote { font-size: 14px; }
+  .brief-table th { white-space: normal; }
+  .brief-btn { display: none; }
+  .brief-foot { flex-direction: column-reverse; align-items: stretch; }
+}

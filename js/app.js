@@ -186,7 +186,8 @@ async function enterChallenge() {
     checkDraftSession();
     $('#loading').classList.add('done');
     world.views.overview();
-    if (!store.get('ifd.toured', false) && !Object.keys(placement.getLayout()).length) startTour();
+    if (!store.get(briefKey(), false)) openBrief();
+    else if (!store.get('ifd.toured', false) && !Object.keys(placement.getLayout()).length) startTour();
   } catch (err) {
     console.error(err);
     $('#loading').innerHTML = `<div style="max-width:420px;text-align:center;padding:20px">
@@ -389,6 +390,7 @@ function bindChallengeControls() {
   $$('.tabs button').forEach(b => b.addEventListener('click', () => openTab(b.dataset.tab)));
   $('#sheet-handle').addEventListener('click', () => setSheet($('#panel').classList.contains('collapsed')));
   bindDock();
+  bindBrief();
   $('#btn-rotate').addEventListener('click', () => placement.rotate());
   $('#btn-remove').addEventListener('click', () => placement.remove());
   $('#tb-rotate').addEventListener('click', () => placement.rotate());
@@ -426,6 +428,38 @@ function bindChallengeControls() {
   $('#tour-skip').addEventListener('click', hideTour);
   $('#btn-submit').addEventListener('click', openSubmit);
   if (isSheet()) setSheet(true);
+}
+
+// ---------- Project brief (once per round, reopen with the Brief button) ----------
+const briefKey = () => `ifd.briefSeen.${session?.id || 'none'}`;
+function openBrief() {
+  const hidden = hideScore();
+  $('#brief-step').textContent = session ? `${api.isChallenge(session) ? 'Challenge' : 'Practice'} round · project brief` : 'Project brief';
+  $('#brief-step4').innerHTML = hidden
+    ? 'Challenge round: the score is <b>hidden</b>. Follow the guidelines in the right-hand panel and turn on <b>Routes</b> to see the flows.'
+    : 'Watch the <b>live score</b> on the right and refine your layout. Open a criterion to see exactly what to improve.';
+  $('#brief-step5').innerHTML = 'Submit when the presenter opens submissions, before the timer runs out. You can submit <b>only once</b>.';
+  updateBriefTime();
+  const dlg = $('#dlg-brief');
+  if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; requestAnimationFrame(() => { dlg.scrollTop = 0; }); }
+}
+function updateBriefTime() {
+  const left = session?.status === 'open' ? api.timeLeft(session) : null;
+  $('#brief-time').textContent = left != null ? fmtTime(left) : '--:--';
+  $('#brief-time-lbl').textContent = left != null ? 'Time remaining' : 'Timer';
+  $('#brief-note').textContent = left != null ? 'The timer is running: submit before it reaches 0:00.'
+    : session?.status === 'open' ? 'Submissions are open.' : 'The presenter starts the timer when submissions open.';
+}
+function bindBrief() {
+  const dlg = $('#dlg-brief');
+  dlg.addEventListener('close', () => {
+    const first = !store.get(briefKey(), false);
+    store.set(briefKey(), true);
+    if (first && ui?.placement && !store.get('ifd.toured', false) && !Object.keys(ui.placement.getLayout()).length) startTour();
+  });
+  $('#btn-brief').addEventListener('click', openBrief);
+  $('#btn-brief2').addEventListener('click', openBrief);
+  setInterval(() => { if (dlg.open) updateBriefTime(); }, 500);
 }
 
 // ---------- Stage 1: site tour ----------
