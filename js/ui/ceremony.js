@@ -114,7 +114,7 @@ function card(row, place) {
 }
 
 // ===================================================================== presenter
-export function startCeremony(rows, { onLayout } = {}) {
+export function startCeremony(rows, { onLayout, awards = [] } = {}) {
   sfx.unlock();
   document.querySelector('.cer')?.remove();
   const top = rows.slice(0, 3);
@@ -150,8 +150,22 @@ export function startCeremony(rows, { onLayout } = {}) {
       <p>${rows.length} design${rows.length === 1 ? '' : 's'} submitted</p></div>`);
     if (!rows.length) { say('No designs were submitted in this session.'); return; }
     await wait(400); if (!alive(t)) return;
-    say(top.length >= 3 ? 'Press <b>Next ▶</b> (or Space) to reveal 3rd place' : 'Press <b>Next ▶</b> (or Space) to reveal the winners');
+    say(awards.length ? `First, ${awards.length} special award${awards.length === 1 ? '' : 's'} for teams outside the top 3! Press <b>Next ▶</b> (or Space)`
+      : top.length >= 3 ? 'Press <b>Next ▶</b> (or Space) to reveal 3rd place' : 'Press <b>Next ▶</b> (or Space) to reveal the winners');
   });
+
+  awards.forEach((a, i) => scenes.push(async t => {   // ---------- category awards
+    setStage(`<div class="cer-drum"><span>🏅</span><h2>${esc(a.title)}…</h2></div>`);
+    sfx.drumroll(1.2); await wait(1300); if (!alive(t)) return;
+    setStage(`<div class="cer-award"><div class="aw-emoji">${a.emoji}</div><div class="aw-title">${esc(a.title)}</div>
+      <div class="aw-team">${esc(a.team)}</div><div class="aw-detail">${esc(a.detail)}</div></div>`);
+    await wait(40); if (!alive(t)) return;
+    stage.querySelector('.cer-award').classList.add('in');
+    sfx.pop(0.4); sfx.ding();
+    fx.burst(innerWidth / 2, innerHeight * 0.42, PARTY, 90);
+    const last = i === awards.length - 1;
+    say(last ? (top.length >= 3 ? 'And now… the podium. Press <b>Next ▶</b> for 3rd place' : 'And now… the winners. Press <b>Next ▶</b>') : `Award ${i + 1} of ${awards.length}. Press <b>Next ▶</b>`);
+  }));
 
   if (top[2]) scenes.push(async t => {          // ---------- 🥉 forklift + turtle
     setStage(`<div class="cer-drum"><span>🥁</span><h2>3rd place…</h2></div>`);

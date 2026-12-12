@@ -76,20 +76,34 @@
           <span id="t-left" class="timer-big">--:--</span>
         </div>
         <div class="timer-box">
+          <span class="muted small">Blackout</span>
+          <select id="t-blackout" aria-label="Score blackout">
+            <option value="0">Off</option>
+            <option value="1">Last 1 min</option>
+            <option value="2" selected>Last 2 min</option>
+            <option value="3">Last 3 min</option>
+          </select>
+          <span class="muted small">Challenge only: the big screen hides scores near the end, so the winner stays a surprise until you reveal.</span>
+        </div>
+        <div class="timer-box">
           <button class="btn reveal" id="btn-reveal">🏆 Reveal winners</button>
           <span class="muted small" id="reveal-note">Plays the medal ceremony on this screen and shows everyone their result.</span>
         </div>
-        <details class="new-session">
-          <summary>Start a new session / reset</summary>
+        <div class="timer-box">
+          <button class="btn" id="btn-reset-all">🧹 Clear &amp; new session</button>
+          <span class="muted small">Ends this round and creates a fresh join link + QR code. Everyone enters a team name again.</span>
+        </div>
+        <details class="new-session" id="new-session">
+          <summary>New session settings</summary>
           <form id="new-form">
             <div class="row-form">
-              <input id="new-name" maxlength="80" placeholder="Session name, e.g. Practice round / Final challenge" required>
+              <input id="new-name" maxlength="80" placeholder="Session name, e.g. Group 3 challenge" required>
               <button class="btn primary" type="submit">Create</button>
             </div>
             <div class="opt-row">
               <select id="new-kind" aria-label="Session type">
-                <option value="practice">Practice: live score visible</option>
-                <option value="challenge" selected>Challenge: score hidden, guide only</option>
+                <option value="practice" selected>Challenge: live score + live race on the big screen</option>
+                <option value="challenge">Secret round: score hidden until you reveal the winners</option>
               </select>
               <select id="new-play" aria-label="Who can play">
                 <option value="both" selected>Teams + solo</option>
@@ -98,18 +112,27 @@
               </select>
             </div>
           </form>
-          <p class="muted small">Creating a session archives the previous one. Participants automatically move to the new session and start from an empty site.
-          Suggested flow: <b>Practice</b> (5 min) → <b>Challenge</b> (10 min, timer) → <b>Reveal winners</b>.</p>
+          <p class="muted small">Creating a session ends the previous one: its join link stops working, and players who are still connected go back to the join screen to enter a team name again, starting from an empty site.
+          Flow: create the session → everyone joins the <b>waiting room</b> → <b>▶ Start</b> (timer) → auto-submit at 0:00 → <b>Reveal winners</b>.</p>
           <button class="btn danger small" id="btn-clear">Delete all submissions in this session</button>
         </details>
       </div>
 
       <div class="card qr-card">
-        <h2>Join link</h2>
+        <h2>Join link <small id="join-code"></small></h2>
         <div id="qr" class="qr"></div>
         <input id="join-url" class="url-input" readonly>
         <div class="btn-row"><button class="btn small" id="btn-copy">Copy link</button><a class="btn small" id="btn-openlink" target="_blank" rel="noopener">Open</a></div>
       </div>
+    </section>
+
+    <section class="card room-card">
+      <div class="board-head">
+        <h2>In the room <small id="room-count">0 joined</small></h2>
+        <button class="btn primary" id="btn-go" hidden>▶ Start challenge</button>
+      </div>
+      <ul id="room-list" class="wait-list"></ul>
+      <p class="muted small" id="room-note">Teams appear here as soon as they enter their name. Grey = waiting, number = buildings placed, ✓ = submitted.</p>
     </section>
 
     <section class="card">
@@ -137,12 +160,20 @@
     </div>
     <div class="present-right">
       <h2 id="present-title">Live leaderboard</h2>
+      <div id="present-room" class="present-room" hidden>
+        <div class="n" id="present-room-count">0</div>
+        <div style="font-size:22px">teams in the room</div>
+        <ul id="present-room-list" class="wait-list"></ul>
+        <button class="btn primary present-go" id="present-go">▶ Start challenge</button>
+      </div>
       <div id="present-board" class="board"></div>
       <div id="present-hidden" class="present-hidden" hidden>
         <div style="font-size:64px">🔒</div>
+        <div class="frozen-head" id="present-frozen-head" hidden></div>
         <div class="n" id="present-count">0</div>
         <div style="font-size:22px">designs submitted</div>
-        <div class="muted">Scores stay secret until the reveal.</div>
+        <ul id="present-sub-list" class="wait-list"></ul>
+        <div class="muted" id="present-hidden-note">Scores stay secret until the reveal.</div>
         <button class="btn reveal" id="present-reveal">🏆 Reveal winners</button>
       </div>
     </div>

@@ -50,7 +50,7 @@
         <div id="session-badge" class="session-badge"><span class="dot"></span><span>Connecting…</span></div>
       </div>
 
-      <form id="join-form" class="card join" autocomplete="off">
+      <form id="join-form" class="card join" autocomplete="off" onsubmit="return false">
         <h2>Join the challenge</h2>
         <div class="segmented" role="radiogroup" aria-label="Play as">
           <label><input type="radio" name="mode" value="solo" checked><span>Solo</span></label>
@@ -65,15 +65,15 @@
           <span>Team members <small>(optional)</small></span>
           <input id="team-members" name="members" maxlength="120" placeholder="First names, comma separated">
         </label>
-        <button class="btn primary big" type="submit">Start challenge <span aria-hidden="true">→</span></button>
+        <button class="btn primary big" type="submit" id="join-btn" disabled>Loading…</button>
         <p class="fine">No installation needed. Works on phones, tablets and laptops.</p>
       </form>
 
       <section class="stages" aria-label="Challenge stages">
         <article class="stage-card"><b>1</b><h3>Understand the site</h3><p>Explore the land: gates, fire-access roads, restricted zones and open space.</p></article>
         <article class="stage-card"><b>2</b><h3>Design the layout</h3><p>Drag the seven facilities onto the site. Rotate them so doors face the right way.</p></article>
-        <article class="stage-card"><b>3</b><h3>Optimise</h3><p>Practice round: watch the live score. Challenge round: the score is hidden, so follow the Guide and the route overlay.</p></article>
-        <article class="stage-card"><b>4</b><h3>Submit &amp; rank</h3><p>Submit before the timer runs out. Challenge results are revealed at the end, with medals for the top three.</p></article>
+        <article class="stage-card"><b>3</b><h3>Optimise</h3><p>Watch your live score rise as you improve the layout. In a secret round the score is hidden, so follow the guidelines and the route overlay.</p></article>
+        <article class="stage-card"><b>4</b><h3>Submit &amp; rank</h3><p>Submit before the timer runs out (at 0:00 your layout is submitted automatically). Medals for the top three.</p></article>
       </section>
 
       <section class="card scoring-info" aria-label="Scoring">
@@ -110,6 +110,25 @@
   <section id="screen-challenge" class="screen" aria-label="Design challenge">
     <div id="viewport" class="viewport"></div>
     <div id="loading" class="loading"><div class="spinner"></div><span>Building the campus…</span></div>
+
+    <!-- Waiting room: every round starts for everyone at once when the presenter presses Start -->
+    <div id="waiting" class="waiting" hidden>
+      <div class="waiting-card">
+        <div class="waiting-pulse" aria-hidden="true"><span></span><span></span><svg viewBox="0 0 32 32"><path d="M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z" fill="#f5a524" stroke="none"/></svg></div>
+        <span class="brief-step" id="wait-kind">Challenge</span>
+        <h2>You're in, <span id="wait-name">team</span>!</h2>
+        <p class="waiting-msg" id="wait-msg">Waiting for the presenter to start the challenge…</p>
+        <p class="muted waiting-sub">Everyone starts at the same moment. Your screen switches to the site automatically, with the timer running.</p>
+        <div class="waiting-room">
+          <div class="waiting-room-head"><b>In the room</b><span id="wait-count">1</span></div>
+          <ul id="wait-list" class="wait-list"></ul>
+        </div>
+        <div class="waiting-actions">
+          <button class="btn primary" id="wait-brief">Read the project brief</button>
+          <button class="btn ghost" id="wait-leave">Change name</button>
+        </div>
+      </div>
+    </div>
 
     <header class="topbar">
       <button class="icon-btn" data-goto="home" title="Back to home" aria-label="Back to home">
@@ -243,6 +262,15 @@
       <div id="board" class="board"></div>
     </main>
   </section>
+
+  <!-- Old join link (from an earlier session) -->
+  <div id="expired" class="waiting expired" hidden>
+    <div class="waiting-card">
+      <div style="font-size:56px">⌛</div>
+      <h2>This round has ended</h2>
+      <p class="waiting-sub">The link you opened belongs to an earlier session. Scan the <b>new QR code</b> on the presenter's screen to join the current round.</p>
+    </div>
+  </div>
 
   <!-- ===================================================== PROJECT BRIEF (shown when the challenge starts) -->
   <dialog id="dlg-brief" class="dialog brief" aria-labelledby="brief-title">

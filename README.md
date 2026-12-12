@@ -72,20 +72,25 @@ The `unreal/` folder holds only small scripts and GLBs. Do **not** upload an Unr
 ## 3. Running the session in the lecture
 
 1. Open `admin.html` on the presenter laptop and sign in.
-2. **Start a new session**, e.g. "World Building – Group 3". It starts in **Lobby**: people can join, explore and design, but not submit yet.
-3. Click **Presenter screen** to show a full-screen QR code and the live leaderboard on the projector.
-4. When everyone has had time to design, click **Open submissions**. Phones show "Submissions are now open!".
-5. When time is up, click **Close submissions**. The leaderboard is final and the winner is highlighted.
-6. Click **View** on any team to inspect its layout in 3D (with **Routes** turned on), or **Show reference solution** (88/100) to discuss trade-offs.
+2. **Start a new session** with **🧹 Clear & new session**, e.g. "World Building – Group 3". Every session has its own join link and QR code (`index.html?s=CODE`). Creating a new one ends the previous round: its link shows "This round has ended", and anyone still connected goes back to the join screen to enter a team name again.
+   - Choose the type: **Challenge** (the default: players see their live score, and the big screen shows a live race) or **Secret round** (scores hidden until you press **Reveal winners**).
+   - Every session starts in the **waiting room**: after scanning the QR code and typing a team name, people see "You're in! Waiting for the presenter to start" and the list of teams that have joined. They can read the project brief but cannot build yet.
+3. Click **Presenter screen** to show a full-screen QR code. Before the start it shows the waiting room: the number of teams joined and their names. The console's **In the room** card shows the same list live, and during the round how many buildings each team has placed and who has submitted.
+4. Set the minutes and press **▶ Start challenge** (console or presenter screen). Every phone and laptop switches to the site at the same moment, with the timer running and Submit unlocked. Teams that join late go straight in with the time left.
+   - In a **Challenge** the presenter screen becomes a **Live race**: every team ranked by its current score, rows sliding up as teams overtake each other (tagged *BUILDING 5/7* or *✓ SUBMITTED*). Players see only their own score, not their position (their phone leaderboard stays hidden until the reveal). The final ranking comes from the submitted designs.
+   - **Score blackout** (console: *Blackout*, default *Last 2 min*): near the end the big screen switches to "Scores frozen: final 2 minutes!" and lists only who has submitted (alphabetically). It stays frozen after 0:00 until you reveal, so the winner is a real surprise. The console leaderboard is blurred too; use **👁 Peek** to check it privately.
+5. At 0:00, any team that has placed buildings but not pressed Submit has its layout **submitted automatically**. Submissions close a few seconds later. You can still use **+1 min**, **Stop timer** or **Close submissions** by hand.
+6. Click **View** on any team to inspect its layout in 3D (with **Routes** turned on), or **Show reference solution** (95.6/100) to discuss trade-offs.
    - ✓ in the table means the score was re-calculated from the stored layout and matches.
+7. Press **🏆 Reveal winners** and step through with **Next ▶** (or Space). First come the **special awards** for teams outside the top 3, one per team, so they never give away the podium: 🏭 Best production flow, 🚚 Best logistics, 🛡️ Safest site, 📈 Biggest climber (half-time race position → final rank; needs this console open during the round), ⚡ Fastest finisher (first complete layout). Then 3rd, 2nd and 1st place, and every phone shows its own result.
 
 ## 4. Run it locally (for development)
 
 ES modules need a web server (opening the file directly will not work):
 
 ```bash
-python -m http.server 8000
-# then open http://localhost:8000
+python scripts/serve.py 8000
+# then open http://localhost:8000  (this server turns caching off, so a reload always shows your latest changes)
 ```
 
 Tests (Node 18+, nothing to install):
@@ -126,4 +131,4 @@ See `js/game/scoring.js`. All thresholds live in one `RULES` object.
 | Accessibility | 15 | Main gate → admin entrance (4); main gate → parking (2); parking ↔ admin walk (5); maintenance ↔ production (4) |
 | **Penalties** | | Building in a restricted zone −10 each · building on a fire-access road −15 · loading yard > 5 m from any road −5 · overlapping pair −10 each |
 
-Between "good" and "bad" thresholds, points scale linearly, so every metre counts. The total is clamped to 0–100. The best layouts found automatically score about 88–90, so there is room for discussion: no layout maximises everything at once.
+Between "good" and "bad" thresholds, points scale linearly, so every metre counts. The total is clamped to 0–100. The best layout found automatically scores 95.6 (the reference solution); 100 is not reachable, because a loading yard right next to both warehouse docks ends up far from the truck gate. No layout maximises everything at once.

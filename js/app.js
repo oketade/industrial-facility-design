@@ -20,6 +20,8 @@ const store = {
 };
 let profile = store.get('ifd.profile', null);      // { name, mode, members }
 let session = null;
+let sessionReady;                                   // resolves once the first session info has arrived
+const sessionReadyP = new Promise(r => { sessionReady = r; });
 let result = scoreLayout({});
 let ui = null;                                     // challenge UI, created lazily
 let boardUnsub = null;
@@ -34,8 +36,10 @@ function show(name) {
   if (name === 'challenge') enterChallenge();
   if (name === 'board') enterBoard(); else { boardUnsub?.(); boardUnsub = null; }
   if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+  syncRoom();
 }
 function route() {
+  if (expired) return;
   const h = location.hash.slice(1);
   if (h === 'challenge' && profile) show('challenge');
   else if (h === 'board') show('board');
@@ -80,11 +84,15 @@ if (profile) {
   form.mode.value = profile.mode; $('#team-name').value = profile.name; $('#team-members').value = profile.members || '';
 }
 syncModeFields();
+// The button stays "Loading…" until this script runs: tapping it earlier used to send
+// the form as a plain page load and lose the session code.
+$('#join-btn').disabled = false;
+$('#join-btn').innerHTML = 'Start challenge <span aria-hidden="true">→</span>';
 form.addEventListener('submit', e => {
   e.preventDefault();
   const name = $('#team-name').value.trim();
   if (!name) { $('#team-name').focus(); return; }
-  profile = { name: name.slice(0, 30), mode: form.mode.value, members: form.mode.value === 'team' ? $('#team-members').value.trim() : '' };
+  profile = { name: name.slice(0, 30), mode: form.mode.value, members: form.mode.value === 'team' ? $('#team-members').value.trim() : '', sid: session?.id || null };
   if (window.__sfxUnlock) window.__sfxUnlock();
   store.set('ifd.profile', profile);
   location.hash = 'challenge';
@@ -98,17 +106,49 @@ function renderSessionBadge() {
   else if (!session) text = 'Waiting for the presenter to start a session';
   else {
     b.classList.add(session.status);
-    const kind = api.isChallenge(session) ? 'CHALLENGE' : 'PRACTICE';
-    text = `${kind} · ` + ({ lobby: `${session.name}: explore & design now, submissions open soon`,
+    const kind = api.kindLabel(session).toUpperCase();
+    text = `${kind} · ` + ({ lobby: `${session.name}: join now, the presenter starts the round soon`,
              open: `${session.name}: submissions are OPEN`,
              closed: `${session.name}: submissions closed` }[session.status] || session.name);
   }
   b.querySelector('span:last-child').textContent = text;
 }
 
+// ---------- session links: each session has its own join link (?s=CODE) ----------
+const linkCode = () => new URLSearchParams(location.search).get('s');
+function setLinkCode(s) {
+  const q = new URLSearchParams(location.search);
+  q.set('s', api.joinCode(s));
+  history.replaceState(null, '', `${location.pathname}?${q}${location.hash}`);
+}
+let expired = false;
+
 api.watchSession(s => {
-  const prev = session;
+  const prev = session, firstLoad = !sessionLoaded;
+  if (expired) return;
+  // Opening an old session's link: that round is over, nothing to join.
+  if (firstLoad && s && linkCode() && linkCode() !== api.joinCode(s)) {
+    expired = true;
+    $('#expired').hidden = false;
+    $$('.screen').forEach(el => el.classList.remove('active'));
+    return;
+  }
+  if (s && linkCode() && linkCode() !== api.joinCode(s)) setLinkCode(s);   // presenter reset while this page was open
+  // New session = fresh start: everyone enters a team name again.
+  if (profile && s) {
+    if (!profile.sid) { profile.sid = s.id; store.set('ifd.profile', profile); }
+    else if (profile.sid !== s.id) {
+      profile = null;
+      store.set('ifd.profile', null);
+      $('#dlg-brief').open && $('#dlg-brief').close();
+      $('#dlg-submit').open && $('#dlg-submit').close();
+      if (location.hash !== '#home' && location.hash !== '') location.hash = 'home';
+      if (!firstLoad) toast('New round! Enter your team name to join.');
+    }
+  }
   session = s;
+  sessionLoaded = true;
+  sessionReady();
   renderSessionBadge();
   syncPlayModeLock();
   if (ui?.placement) {
@@ -121,9 +161,104 @@ api.watchSession(s => {
   if (boardActive && (prev?.id !== s?.id || prev?.revealed !== s?.revealed)) enterBoard();
   if (s?.revealed && !prev?.revealed) celebrateIfNeeded();
   tickTimer();
+  syncRoom();
 });
 
-// A new session (e.g. practice → challenge) starts from an empty site.
+// =====================================================================
+// Waiting room: in every round everyone waits here until the presenter
+// presses Start; then all screens switch to the site at the same moment.
+// The "in the room" list is live presence (see api.joinRoom), not stored.
+// =====================================================================
+let sessionLoaded = false;
+const deviceKey = (() => {
+  let k = store.get('ifd.deviceKey', null);
+  if (!k) { k = Math.random().toString(36).slice(2, 10); store.set('ifd.deviceKey', k); }
+  return k;
+})();
+let room = null, roomSid = null, roomList = [], roomSent = '', roomTimer = 0, wasWaiting = false;
+const seenInRoom = new Set();
+const onChallengeScreen = () => $('#screen-challenge').classList.contains('active');
+/** A round the presenter has not started yet (or, online, no session exists yet). */
+const mustWait = () => Boolean(profile) && sessionLoaded && (session ? session.status === 'lobby' : api.online);
+const myRoomState = () => (mySubmission() ? 'submitted' : mustWait() ? 'waiting' : 'designing');
+
+function syncRoom() {
+  const active = !$('#screen-home').classList.contains('active');
+  const sid = active && profile && session ? session.id : null;
+  // Live race on the presenter screen: current score (never in a secret round).
+  const live = () => (session && !api.isChallenge(session) && session.status !== 'lobby' ? {
+    score: result.total,
+    bd: Object.fromEntries(result.criteria.map(c => [c.id, c.score])),
+    pen: result.penaltyTotal,
+  } : { score: null });
+  const info = () => ({ name: profile.name, mode: effectiveMode(), state: myRoomState(), placed: result.placed, ...live() });
+  if (sid !== roomSid) {
+    room?.leave(); room = null; roomSid = sid; roomList = []; seenInRoom.clear();
+    if (sid) {
+      const first = info(); roomSent = JSON.stringify(first);
+      room = api.joinRoom(sid, { key: deviceKey, ...first }, list => { roomList = list; renderWaiting(); });
+    }
+  } else if (room) {
+    // Send changes (state, buildings placed) at most about once a second.
+    const next = JSON.stringify(info());
+    if (next !== roomSent) {
+      clearTimeout(roomTimer);
+      roomTimer = setTimeout(() => { roomSent = JSON.stringify(info()); room?.update(info()); }, 800);
+    }
+  }
+  renderWaiting();
+}
+
+function renderWaiting() {
+  const wait = mustWait() && onChallengeScreen();
+  $('#waiting').hidden = !wait;
+  if (wait) {
+    $('#wait-name').textContent = profile.name;
+    $('#wait-kind').textContent = session ? `${session.name} · ${api.kindLabel(session)}` : 'Challenge';
+    $('#wait-msg').textContent = session ? `Waiting for the presenter to start the ${api.kindLabel(session).toLowerCase()}…` : 'Waiting for the presenter to open the session…';
+    const me = profile.name.trim().toLowerCase();
+    const list = roomList.some(m => m.name.trim().toLowerCase() === me) ? roomList : [{ name: profile.name, mode: effectiveMode() }, ...roomList];
+    $('#wait-count').textContent = `${list.length} joined`;
+    $('#wait-list').innerHTML = list.map(m => {
+      const k = m.name.trim().toLowerCase();
+      const isNew = !seenInRoom.has(k); seenInRoom.add(k);
+      return `<li class="${k === me ? 'me' : ''}${isNew ? ' new' : ''}">${esc(m.name)}${m.mode === 'solo' ? '<small>solo</small>' : ''}</li>`;
+    }).join('');
+  }
+  const started = profile && session && session.status !== 'lobby';     // not: profile cleared by a new session
+  if (wasWaiting && !wait && started && onChallengeScreen() && ui?.placement) onChallengeStart();
+  wasWaiting = wait;
+}
+
+function onChallengeStart() {
+  toast(`🚀 The ${api.kindLabel(session).toLowerCase()} has started. Good luck!`);
+  ui.world.views.overview();
+  if (!store.get(briefKey(), false)) openBrief();
+  else if (!store.get('ifd.toured', false) && !Object.keys(ui.placement.getLayout()).length) startTour();
+}
+
+// ---------- Auto-submit when the timer reaches 0:00 ----------
+// Fires ~3 s before the end so it arrives in time (the database also allows a
+// 10 s grace period). Teams that already submitted are not affected.
+let autoTried = null;
+async function autoSubmit() {
+  if (!session || autoTried === session.id || mySubmission() || !ui?.placement || !profile) return;
+  const layout = ui.placement.getLayout();
+  if (!Object.keys(layout).length) return;            // nothing placed: nothing to submit
+  autoTried = session.id;
+  if ($('#dlg-submit').open) $('#dlg-submit').close();
+  try {
+    const mode = effectiveMode();
+    const saved = await api.submitDesign({ session, team: profile.name, mode, members: mode === 'team' ? profile.members : '', layout, result: scoreLayout(layout) });
+    store.set(submittedKey(), { id: saved.id, total: saved.total, auto: true });
+    refreshSubmitState(); syncRoom();
+    toast('⏱ Time is up! Your layout was submitted automatically.');
+  } catch (err) {
+    toast(/already submitted/i.test(err.message) ? 'Your team\'s design was already submitted (from another device).' : `Automatic submit failed: ${err.message}`, true);
+  }
+}
+
+// A new session starts from an empty site.
 function checkDraftSession() {
   if (!session || !ui?.placement) return;
   const sid = store.get('ifd.draftSid', null);
@@ -131,7 +266,7 @@ function checkDraftSession() {
     store.set('ifd.draftSid', session.id);
     if (Object.keys(ui.placement.getLayout()).length) {
       ui.placement.reset();
-      toast(api.isChallenge(session) ? 'New round: the challenge has started. Start from an empty site!' : 'New round started: empty site.');
+      toast('New round: start from an empty site!');
     }
   } else if (!sid) store.set('ifd.draftSid', session.id);
 }
@@ -147,9 +282,15 @@ function tickTimer() {
   el.querySelector('b').textContent = left > 0 ? fmtTime(left) : '0:00';
   el.classList.toggle('urgent', left > 0 && left <= 60000);
   el.classList.toggle('over', left === 0);
+  const raw = new Date(session.ends_at).getTime() - Date.now();
+  if (raw <= 3000 && raw > -8000 && session.status === 'open') autoSubmit();
   if (lastLeft != null) {
     if (lastLeft > 60000 && left <= 60000) toast('⏱ One minute left!');
-    if (lastLeft > 0 && left === 0) { toast('⏱ Time is up!', true); refreshSubmitState(); }
+    if (lastLeft > 0 && left === 0) {
+      if (mySubmission()?.auto) toast('⏱ Time is up! Your layout was submitted automatically.');
+      else if (!mySubmission()) toast('⏱ Time is up!', true);
+      refreshSubmitState();
+    }
   }
   lastLeft = left;
 }
@@ -186,7 +327,10 @@ async function enterChallenge() {
     checkDraftSession();
     $('#loading').classList.add('done');
     world.views.overview();
-    if (!store.get(briefKey(), false)) openBrief();
+    await Promise.race([sessionReadyP, new Promise(r => setTimeout(r, 8000))]);
+    wasWaiting = mustWait();
+    if (wasWaiting) renderWaiting();                    // brief + tour come when the presenter presses Start
+    else if (!store.get(briefKey(), false)) openBrief();
     else if (!store.get('ifd.toured', false) && !Object.keys(placement.getLayout()).length) startTour();
   } catch (err) {
     console.error(err);
@@ -279,6 +423,7 @@ function onLayoutChange(layout) {
   renderSelIssue();
   renderStepper();
   refreshSubmitState();
+  syncRoom();
 }
 
 const hideScore = () => api.resultsHidden(session);
@@ -360,9 +505,9 @@ function refreshSubmitState() {
   const mine = mySubmission();
   let msg = '', warn = false, enabled = false, label = 'Submit design';
   const timeUp = session?.status === 'open' && api.timeLeft(session) === 0;
-  if (mine) { msg = api.resultsHidden(session) ? 'Submitted ✓ Results are revealed at the end.' : `Submitted ✓ ${mine.total} pts`; label = 'View leaderboard'; enabled = true; }
+  if (mine) { msg = (mine.auto ? 'Submitted automatically at 0:00 ✓ ' : 'Submitted ✓ ') + (api.resultsHidden(session) ? 'Results are revealed at the end.' : `${mine.total} pts`); label = 'View leaderboard'; enabled = true; }
   else if (!session) { msg = 'Waiting for the presenter to start a session.'; warn = true; }
-  else if (session.status === 'lobby') { msg = 'Keep designing: submissions open when the presenter says go.'; warn = true; }
+  else if (session.status === 'lobby') { msg = 'Waiting for the presenter to start the round.'; warn = true; }
   else if (session.status === 'closed' || timeUp) { msg = timeUp ? '⏱ Time is up: submissions are closed.' : 'Submissions are closed for this session.'; warn = true; }
   else if (!result.complete) { msg = `Place all ${BUILDINGS.length} facilities to submit (${result.placed}/${BUILDINGS.length}).`; }
   else if (!result.canSubmit) { msg = 'Fix buildings outside the site first.'; warn = true; }
@@ -434,9 +579,9 @@ function bindChallengeControls() {
 const briefKey = () => `ifd.briefSeen.${session?.id || 'none'}`;
 function openBrief() {
   const hidden = hideScore();
-  $('#brief-step').textContent = session ? `${api.isChallenge(session) ? 'Challenge' : 'Practice'} round · project brief` : 'Project brief';
+  $('#brief-step').textContent = session ? `${api.kindLabel(session)} · project brief` : 'Project brief';
   $('#brief-step4').innerHTML = hidden
-    ? 'Challenge round: the score is <b>hidden</b>. Follow the guidelines in the right-hand panel and turn on <b>Routes</b> to see the flows.'
+    ? 'Secret round: the score is <b>hidden</b>. Follow the guidelines in the right-hand panel and turn on <b>Routes</b> to see the flows.'
     : 'Watch the <b>live score</b> on the right and refine your layout. Open a criterion to see exactly what to improve.';
   $('#brief-step5').innerHTML = 'Submit when the presenter opens submissions, before the timer runs out. You can submit <b>only once</b>.';
   updateBriefTime();
@@ -455,10 +600,12 @@ function bindBrief() {
   dlg.addEventListener('close', () => {
     const first = !store.get(briefKey(), false);
     store.set(briefKey(), true);
-    if (first && ui?.placement && !store.get('ifd.toured', false) && !Object.keys(ui.placement.getLayout()).length) startTour();
+    if (first && ui?.placement && !mustWait() && !store.get('ifd.toured', false) && !Object.keys(ui.placement.getLayout()).length) startTour();
   });
   $('#btn-brief').addEventListener('click', openBrief);
   $('#btn-brief2').addEventListener('click', openBrief);
+  $('#wait-brief').addEventListener('click', openBrief);
+  $('#wait-leave').addEventListener('click', () => { location.hash = 'home'; });
   setInterval(() => { if (dlg.open) updateBriefTime(); }, 500);
 }
 
@@ -490,7 +637,7 @@ function openSubmit() {
   const who = `<div class="sum-row"><span>${effectiveMode() === 'solo' ? 'Player' : 'Team'}</span><b>${esc(profile.name)}</b></div>`;
   $('#dlg-summary').innerHTML = hideScore() ? `
     <div style="margin:10px 0">${who}
-      <p class="muted">🔒 This is the challenge round: your score stays secret until the presenter reveals the winners.
+      <p class="muted">🔒 This is the secret round: your score stays secret until the presenter reveals the winners.
       ${r.penalties.length ? `<br><b style="color:#ff9a9d">⚠ Your layout still breaks ${r.penalties.length} rule${r.penalties.length > 1 ? 's' : ''}. Check the guidelines in the right-hand panel before submitting.</b>` : ''}</p>
     </div>` : `
     <div style="margin:10px 0">${who}
@@ -512,6 +659,7 @@ function openSubmit() {
       store.set(submittedKey(), { id: saved.id, total: saved.total });
       dlg.close();
       refreshSubmitState();
+      syncRoom();
       toast(hideScore() ? 'Design submitted! Results at the end 🤞' : 'Design submitted!');
       location.hash = 'board';
     } catch (err) {
@@ -533,11 +681,15 @@ function enterBoard() {
   $('#board-back').onclick = () => { location.hash = profile ? 'challenge' : 'home'; };
   if (!session) { $('#board-session').textContent = 'No active session'; renderLeaderboard($('#board'), []); return; }
   $('#board-session').textContent = session.name;
-  if (api.resultsHidden(session)) {
+  // Before the reveal, phones never show other teams' scores: the big screen is the
+  // leaderboard (live race, then the score blackout and the ceremony).
+  if (!session.revealed && api.online) {
     const mine = mySubmission();
     $('#my-result').hidden = true;
-    $('#board').innerHTML = `<div class="empty hidden-board"><div class="lock-big">🔒</div><b>Results are secret until the end.</b><br>
-      ${mine ? 'Your design is in. Watch the big screen for the winners!' : 'Keep designing and submit before the time runs out.'}</div>`;
+    $('#board').innerHTML = `<div class="empty hidden-board"><div class="lock-big">📺</div><b>Watch the big screen!</b><br>
+      ${mine ? 'Your design is in. The full results appear here after the winners are revealed.'
+        : api.resultsHidden(session) ? 'Results are secret until the end. Keep designing and submit before the time runs out.'
+        : 'The live race is on the presenter’s screen. Keep improving your layout!'}</div>`;
     return;
   }
   knownIds = new Set();

@@ -16,13 +16,17 @@ const fmt = n => (Math.round(Number(n) * 10) / 10).toString();
 /**
  * @param {HTMLElement} el
  * @param {Array} rows  ranked rows from api.rank()
- * @param {{ meId?: string, newIds?: Set<string>, actions?: (row) => string }} opts
+ * @param {{ meId?: string, newIds?: Set<string>, actions?: (row) => string, race?: boolean, empty?: string }} opts
+ *   race: live race rows ({ live: true, placed } while building) and rows slide to their new place.
  */
-export function renderLeaderboard(el, rows, { meId = null, newIds = new Set(), actions = null } = {}) {
+export function renderLeaderboard(el, rows, { meId = null, newIds = new Set(), actions = null, race = false, empty = null } = {}) {
   if (!rows.length) {
-    el.innerHTML = `<div class="empty"><b>No designs submitted yet.</b><br>Submissions appear here instantly.</div>`;
+    el.innerHTML = `<div class="empty">${empty || '<b>No designs submitted yet.</b><br>Submissions appear here instantly.'}</div>`;
     return;
   }
+  // Remember where each row was, so a team that overtakes another slides up (FLIP animation).
+  const before = new Map();
+  if (race) el.querySelectorAll('tr[data-key]').forEach(tr => before.set(tr.dataset.key, tr.getBoundingClientRect().top));
   const head = `
     <thead><tr>
       <th>#</th><th>Team</th><th class="num">Total</th>
@@ -37,9 +41,10 @@ export function renderLeaderboard(el, rows, { meId = null, newIds = new Set(), a
       return `<td class="crit-col"><div class="mini"><span>${fmt(v)}</span><i><b style="width:${Math.max(0, Math.min(100, (v / c.max) * 100))}%"></b></i></div></td>`;
     }).join('');
     const penTitle = (r.penalties || []).map(p => `${p.label} (${p.points})`).join('\n');
-    return `<tr class="${cls}">
+    const raceTag = !race ? '' : r.live ? `<span class="tag building">BUILDING ${r.placed ?? 0}/7</span>` : '<span class="tag done">✓ SUBMITTED</span>';
+    return `<tr class="${cls}" data-key="${esc(String(r.team_name || '').trim().toLowerCase())}">
       <td class="rank">${r.rank === 1 ? '🏆' : r.rank}</td>
-      <td class="team">${esc(r.team_name)}<span class="tag">${r.mode === 'solo' ? 'SOLO' : 'TEAM'}</span>${r.id === meId ? '<span class="tag you">YOU</span>' : ''}
+      <td class="team">${esc(r.team_name)}<span class="tag">${r.mode === 'solo' ? 'SOLO' : 'TEAM'}</span>${raceTag}${r.id === meId ? '<span class="tag you">YOU</span>' : ''}
         ${r.members ? `<small>${esc(r.members)}</small>` : ''}</td>
       <td class="num total">${fmt(r.total)}</td>
       ${crit}
@@ -47,5 +52,19 @@ export function renderLeaderboard(el, rows, { meId = null, newIds = new Set(), a
       ${actions ? `<td class="num">${actions(r)}</td>` : ''}
     </tr>`;
   }).join('');
-  el.innerHTML = `<table class="board-table">${head}<tbody>${body}</tbody></table>`;
+  el.innerHTML = `<table class="board-table${race ? ' race' : ''}">${head}<tbody>${body}</tbody></table>`;
+  if (!race || !before.size) return;
+  el.querySelectorAll('tr[data-key]').forEach(tr => {
+    const old = before.get(tr.dataset.key);
+    if (old == null) { tr.classList.add('new'); return; }
+    const dy = old - tr.getBoundingClientRect().top;
+    if (Math.abs(dy) < 2) return;
+    if (dy > 0) tr.classList.add('up');                     // moved up the ranking
+    tr.style.transform = `translateY(${dy}px)`;
+    tr.style.transition = 'none';
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      tr.style.transition = 'transform .7s cubic-bezier(.2,.8,.2,1)';
+      tr.style.transform = '';
+    }));
+  });
 }

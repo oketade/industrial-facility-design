@@ -25,7 +25,7 @@ export function scoreCardHTML(r, { tip = true } = {}) {
 }
 
 // ---------------------------------------------------------------------------
-// Challenge mode: no numbers, only guidelines + rule-break warnings.
+// Secret round: no numbers, only guidelines + rule-break warnings.
 // Targets are read from RULES so the guide always matches the real scoring.
 // ---------------------------------------------------------------------------
 import { RULES } from '../game/scoring.js';
@@ -66,8 +66,8 @@ const RULE_BREAKS = [
 
 // ---------------------------------------------------------------------------
 // Right-hand score dock (participant app). Returns { head, body } HTML.
-//   practice → live score ring, criteria with every sub-check, penalties, issues
-//   challenge (hidden) → lock ring, guideline accordions, rule-break issues
+//   "Challenge" (practice) → live score ring, criteria with every sub-check, penalties, issues
+//   "Secret round" (hidden) → lock ring, guideline accordions, rule-break issues
 // `open` = Set of criterion ids the user has expanded (kept across re-renders).
 // ---------------------------------------------------------------------------
 import { BUILDINGS } from '../data/buildings.js';
@@ -107,7 +107,7 @@ export function scoreDockHTML(r, layout, { hidden = false, open = new Set() } = 
   const items = issueItems(r, layout, hidden);
   if (hidden) {
     const head = `${ringSVG(r.placed / BUILDINGS.length, '🔒', `${r.placed}/${BUILDINGS.length}`, 'lock')}
-      <span class="dock-title"><b>Challenge round</b><small>Score is hidden until the reveal. Follow the guidelines below.</small></span>`;
+      <span class="dock-title"><b>Secret round</b><small>Score is hidden until the reveal. Follow the guidelines below.</small></span>`;
     const body = GUIDE.map((g, i) => {
       const id = `g${i}`;
       return `<details class="dcrit guide" data-id="${id}" ${open.has(id) ? 'open' : ''}>

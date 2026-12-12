@@ -52,3 +52,18 @@ body.admin-body { overflow-y: auto; }
   .viewer-body { grid-template-columns: 1fr; grid-template-rows: 1fr 40%; }
   .viewer-score { border-left: 0; border-top: 1px solid var(--line); }
 }
+
+/* waiting room list (console + presenter screen) */
+.room-card .wait-list { min-height: 34px; }
+.wait-list li.st-designing { background: #1d3150; }
+.wait-list li.st-submitted { background: rgba(53,199,120,.18); color: #7ee2a8; }
+.wait-list li b { font: 700 11px var(--mono); margin-left: 6px; color: var(--accent); }
+.present-room { display: grid; justify-items: center; text-align: center; gap: 12px; padding: 40px 20px; border: 1px dashed var(--line-2); border-radius: 18px; }
+.present-room .n { font: 800 clamp(60px, 9vw, 140px) var(--mono); color: var(--accent); line-height: 1; }
+.present-room .wait-list { justify-content: center; max-height: 40vh; }
+.present-room .wait-list li { font-size: 18px; padding: 8px 16px; }
+.present-go { font-size: 20px; padding: 14px 28px; margin-top: 8px; }
+.frozen-head { font: 800 clamp(26px, 3vw, 44px) var(--font); color: var(--accent); text-align: center; animation: pulse-text 1.6s infinite; }
+.present-hidden .wait-list { justify-content: center; max-width: 720px; }
+.present-hidden .wait-list li { font-size: 17px; padding: 7px 14px; }
+#t-blackout { background: var(--bg-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; font: inherit; }

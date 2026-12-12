@@ -555,3 +555,37 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
   .brief-btn { display: none; }
   .brief-foot { flex-direction: column-reverse; align-items: stretch; }
 }
+
+/* Waiting room (challenge rounds, before the presenter presses Start) */
+.waiting { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 20px; overflow-y: auto;
+  background: radial-gradient(1200px 600px at 50% 0%, #1b2636 0%, var(--bg) 70%); }
+.waiting[hidden] { display: none; }
+.waiting-card { width: min(560px, 100%); text-align: center; }
+.waiting-card h2 { margin: 8px 0 6px; font-size: clamp(24px, 5vw, 34px); }
+.waiting-msg { margin: 0; font-size: 17px; color: var(--accent); font-weight: 600; }
+.waiting-sub { margin: 8px auto 0; max-width: 420px; font-size: 13.5px; line-height: 1.5; }
+.waiting-pulse { position: relative; width: 84px; height: 84px; margin: 0 auto 18px; display: grid; place-items: center; }
+.waiting-pulse svg { width: 46px; height: 46px; position: relative; }
+.waiting-pulse span { position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--accent); opacity: 0; animation: wpulse 2.4s ease-out infinite; }
+.waiting-pulse span + span { animation-delay: 1.2s; }
+@keyframes wpulse { 0% { transform: scale(.55); opacity: .8; } 100% { transform: scale(1.25); opacity: 0; } }
+.waiting-room { margin: 22px 0 18px; padding: 14px 16px; border: 1px solid var(--line-2); border-radius: 14px; background: var(--panel-solid); text-align: left; }
+.waiting-room-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 13px; }
+.waiting-room-head span { font: 700 13px var(--mono); color: var(--accent); }
+.wait-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; max-height: 30vh; overflow-y: auto; }
+.wait-list li { padding: 6px 11px; border-radius: 999px; background: #1f2a3a; font-size: 13px; font-weight: 600; animation: wjoin .35s ease-out; }
+.wait-list li.me { background: rgba(245,165,36,.18); color: var(--accent); }
+.wait-list li small { font-weight: 500; color: var(--muted); margin-left: 5px; }
+@keyframes wjoin { from { transform: scale(.7); opacity: 0; } }
+.waiting-actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.wait-list li:not(.new) { animation: none; }
+
+/* Live race (presenter screen while teams are building) */
+.tag.building { background: rgba(245,165,36,.16); color: var(--accent); }
+.tag.done { background: rgba(63,178,127,.18); color: #7ee2a8; }
+.board-table.race tr { position: relative; }
+.board-table.race tr.up td { animation: race-up 1.4s ease-out; }
+@keyframes race-up { 0% { background: rgba(63,178,127,.28); } 100% { background: transparent; } }
+.board-table.race td.team { min-width: 230px; }
+.board-table.race .tag { white-space: nowrap; }
+.waiting.expired { position: fixed; z-index: 60; }
