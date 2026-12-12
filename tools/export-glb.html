@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GLB Asset Exporter</title>
+  <meta name="robots" content="noindex">
+  <link rel="stylesheet" href="../css/style.css">
+  <style>
+    body { overflow: auto; padding: 32px; }
+    main { max-width: 760px; margin: 0 auto; display: grid; gap: 16px; }
+    #view { height: 320px; position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); }
+    ul { list-style: none; padding: 0; margin: 0; display: grid; gap: 8px; }
+    li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-2); }
+  </style>
+  <script type="importmap">
+    { "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/" } }
+  </script>
+</head>
+<body>
+  <main>
+    <div class="card">
+      <h2>GLB asset exporter <small>Developer tool: exports the modular building kit and the site environment as glTF binary (.glb) for Unreal Engine (or Blender).</small></h2>
+      <p class="muted">Files use metres, Y-up (glTF standard). Unreal's Interchange importer converts them to centimetres, Z-up automatically.</p>
+      <button class="btn primary" id="all">Download all GLBs</button>
+    </div>
+    <div id="view"></div>
+    <ul id="list"></ul>
+  </main>
+  <script type="module" src="../js/tools/export.js"></script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Industrial Facility Design Challenge</title>
+  <meta name="description" content="Design an industrial campus in 3D: place buildings for efficient production flow, logistics, safety and accessibility. A World Building demonstration.">
+  <meta name="theme-color" content="#0d1117">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Cpath d='M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z' fill='%23f5a524'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/ceremony.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <noscript><p class="noscript">This challenge needs JavaScript enabled.</p></noscript>
+
+  <!-- ===================================================== HOME -->
+  <section id="screen-home" class="screen active" aria-label="Home">
+    <div class="home-bg" aria-hidden="true"></div>
+    <header class="home-header">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161c24"/><path d="M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z" fill="#f5a524"/></svg>
+        <div>
+          <div class="brand-title">Industrial Facility Design Challenge</div>
+          <div class="brand-sub">World Building with Unreal Engine · Industrial IT</div>
+        </div>
+      </div>
+      <button class="btn ghost small" data-goto="board">Leaderboard</button>
+    </header>
+
+    <main class="home-main">
+      <div class="hero">
+        <span class="eyebrow">Interactive 3D planning challenge</span>
+        <h1>Design an industrial campus that <em>flows</em>.</h1>
+        <blockquote class="scenario">
+          “Your company has acquired land to construct a new industrial campus. You are responsible for designing the layout.
+          Your task is to position the facilities to achieve efficient production flow, logistics, safety and accessibility
+          while making the best use of the available land.”
+        </blockquote>
+        <div id="session-badge" class="session-badge"><span class="dot"></span><span>Connecting…</span></div>
+      </div>
+
+      <form id="join-form" class="card join" autocomplete="off">
+        <h2>Join the challenge</h2>
+        <div class="segmented" role="radiogroup" aria-label="Play as">
+          <label><input type="radio" name="mode" value="solo" checked><span>Solo</span></label>
+          <label><input type="radio" name="mode" value="team"><span>Team</span></label>
+        </div>
+        <p class="fine" id="mode-note"></p>
+        <label class="field">
+          <span id="name-label">Your nickname</span>
+          <input id="team-name" name="team" maxlength="30" required placeholder="e.g. Steel Planners">
+        </label>
+        <label class="field" id="members-field">
+          <span>Team members <small>(optional)</small></span>
+          <input id="team-members" name="members" maxlength="120" placeholder="First names, comma separated">
+        </label>
+        <button class="btn primary big" type="submit">Start challenge <span aria-hidden="true">→</span></button>
+        <p class="fine">No installation needed. Works on phones, tablets and laptops.</p>
+      </form>
+
+      <section class="stages" aria-label="Challenge stages">
+        <article class="stage-card"><b>1</b><h3>Understand the site</h3><p>Explore the land: gates, fire-access roads, restricted zones and open space.</p></article>
+        <article class="stage-card"><b>2</b><h3>Design the layout</h3><p>Drag the seven facilities onto the site. Rotate them so doors face the right way.</p></article>
+        <article class="stage-card"><b>3</b><h3>Optimise</h3><p>Practice round: watch the live score. Challenge round: the score is hidden, so follow the Guide and the route overlay.</p></article>
+        <article class="stage-card"><b>4</b><h3>Submit &amp; rank</h3><p>Submit before the timer runs out. Challenge results are revealed at the end, with medals for the top three.</p></article>
+      </section>
+
+      <section class="card scoring-info" aria-label="Scoring">
+        <h2>How designs are scored <small>100 points, calculated from building positions</small></h2>
+        <div class="crit-grid">
+          <div><span class="pts">25</span><b>Production flow</b><p>Door-to-door distance raw materials → production → finished goods, and no backtracking.</p></div>
+          <div><span class="pts">25</span><b>Logistics</b><p>Loading yard close to both warehouse docks and the truck gate; trucks avoid pedestrian areas.</p></div>
+          <div><span class="pts">20</span><b>Safety</b><p>Industrial areas away from offices and parking, buffers to restricted zones, fire-brigade access.</p></div>
+          <div><span class="pts">15</span><b>Space utilisation</b><p>A compact campus that still leaves an expansion plot next to production.</p></div>
+          <div><span class="pts">15</span><b>Accessibility</b><p>Admin and parking near the main entrance, short walks, maintenance close to production.</p></div>
+        </div>
+        <div class="penalty-row">
+          <span>Penalties</span>
+          <span class="pen">Restricted zone −10</span><span class="pen">Blocked emergency access −15</span>
+          <span class="pen">Poor loading access −5</span><span class="pen">Overlapping buildings −10</span>
+        </div>
+      </section>
+
+      <section class="card controls-info" aria-label="Controls">
+        <h2>Controls</h2>
+        <div class="two-col">
+          <div><h3>Phone / tablet</h3><ul><li>Tap a building card, then tap the map to place it</li><li>Drag a building with one finger to move it</li><li>One finger on the ground rotates the view; two fingers pan and zoom</li></ul></div>
+          <div><h3>Laptop</h3><ul><li>Drag a card onto the map (or click card, then click map)</li><li>Drag buildings to move · <kbd>R</kbd> rotate · <kbd>Del</kbd> remove</li><li>Left-drag rotates the view, right-drag pans, wheel zooms</li></ul></div>
+        </div>
+      </section>
+    </main>
+    <footer class="home-footer">
+      <span>Built with Three.js · environment designed with Unreal Engine world-building techniques</span>
+      <a href="admin.html">Presenter</a>
+    </footer>
+  </section>
+
+  <!-- ===================================================== CHALLENGE -->
+  <section id="screen-challenge" class="screen" aria-label="Design challenge">
+    <div id="viewport" class="viewport"></div>
+    <div id="loading" class="loading"><div class="spinner"></div><span>Building the campus…</span></div>
+
+    <header class="topbar">
+      <button class="icon-btn" data-goto="home" title="Back to home" aria-label="Back to home">
+        <svg viewBox="0 0 24 24"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="team-chip"><span id="chip-mode" class="mode-tag">TEAM</span><span id="chip-name">—</span></div>
+      <ol class="stepper" id="stepper" aria-label="Stages">
+        <li data-stage="1"><button><b>1</b><span>Site</span></button></li>
+        <li data-stage="2"><button><b>2</b><span>Design</span></button></li>
+        <li data-stage="3"><button><b>3</b><span>Optimise</span></button></li>
+        <li data-stage="4"><button><b>4</b><span>Submit</span></button></li>
+      </ol>
+      <div class="timer-chip" id="timer-chip" hidden><span>⏱</span><b>0:00</b></div>
+      <button class="score-chip" id="score-chip" title="Open score breakdown">
+        <span class="lbl">Score</span><span class="val" id="score-val">0</span><span class="max">/100</span>
+      </button>
+    </header>
+
+    <div class="view-tools" role="toolbar" aria-label="View">
+      <button class="tool" data-view="overview" title="Overview">
+        <svg viewBox="0 0 24 24"><path d="M3 7l9-4 9 4-9 4zM3 12l9 4 9-4M3 17l9 4 9-4"/></svg><span>3D</span></button>
+      <button class="tool" data-view="top" title="Top-down plan view">
+        <svg viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M4 12h16M12 4v16"/></svg><span>Plan</span></button>
+      <button class="tool toggle on" data-toggle="grid" title="Show 5 m grid">
+        <svg viewBox="0 0 24 24"><path d="M4 9h16M4 15h16M9 4v16M15 4v16"/></svg><span>Grid</span></button>
+      <button class="tool toggle on" data-toggle="labels" title="Show labels">
+        <svg viewBox="0 0 24 24"><path d="M4 7h10l4 5-4 5H4z"/></svg><span>Labels</span></button>
+      <button class="tool toggle" data-toggle="routes" title="Show material, truck and pedestrian routes">
+        <svg viewBox="0 0 24 24"><path d="M4 18c4 0 4-12 8-12s4 12 8 12"/></svg><span>Routes</span></button>
+    </div>
+
+    <div id="route-legend" class="route-legend" hidden>
+      <span><i style="background:#4f8fd9"></i>Raw → production</span>
+      <span><i style="background:#3fb27f"></i>Production → finished</span>
+      <span><i style="background:#f5a524"></i>Truck route</span>
+      <span><i style="background:#9b8cf0"></i>Pedestrian route</span>
+    </div>
+
+    <div id="hint" class="hint" hidden></div>
+
+    <div id="sel-bar" class="sel-bar" hidden>
+      <span class="sel-swatch" id="sel-swatch"></span>
+      <div class="sel-info"><b id="sel-name">—</b><small id="sel-issue"></small></div>
+      <button class="btn small" id="btn-rotate" title="Rotate 90° (R)">⟳ Rotate</button>
+      <button class="btn small" id="btn-focus" title="Zoom to building">Focus</button>
+      <button class="btn small danger" id="btn-remove" title="Remove (Del)">Remove</button>
+      <button class="icon-btn" id="btn-deselect" title="Done" aria-label="Done"><svg viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></button>
+    </div>
+
+    <aside class="panel" id="panel">
+      <button class="sheet-handle" id="sheet-handle" aria-label="Expand or collapse panel"><span></span></button>
+      <nav class="tabs" role="tablist">
+        <button role="tab" data-tab="buildings" class="active">Buildings <span class="count" id="placed-count">0/7</span></button>
+        <button role="tab" data-tab="score">Score</button>
+        <button role="tab" data-tab="site">Site</button>
+      </nav>
+      <div class="tab-body">
+        <div class="tab-pane active" data-pane="buildings">
+          <ul class="catalogue" id="catalogue"></ul>
+          <button class="btn ghost small full" id="btn-reset">Reset layout</button>
+        </div>
+        <div class="tab-pane" data-pane="score">
+          <div id="score-panel"></div>
+        </div>
+        <div class="tab-pane" data-pane="site">
+          <div class="site-info">
+            <p>A <b>240 m × 160 m</b> plot (3.8 ha) on a <b>5 m grid</b>. Staff arrive at the <b>main entrance</b> (south); trucks use the <b>truck gate</b> (east).</p>
+            <button class="btn primary small full" id="btn-tour">▶ Take the site tour</button>
+            <ul class="legend">
+              <li><i class="sw road"></i><div><b>Spine &amp; logistics roads</b><small>Fire-access network. Do not build on them (−15).</small></div></li>
+              <li><i class="sw red"></i><div><b>High-voltage substation</b><small>Restricted. Keep a 15 m buffer.</small></div></li>
+              <li><i class="sw red"></i><div><b>Protected wetland</b><small>Restricted flood zone.</small></div></li>
+              <li><i class="sw yellow"></i><div><b>Gas pipeline easement</b><small>Restricted. Nothing may be built on top.</small></div></li>
+              <li><i class="sw green"></i><div><b>Open land</b><small>Everything else is buildable. Leave room to expand production.</small></div></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+      <div class="panel-footer">
+        <div class="submit-note" id="submit-note"></div>
+        <button class="btn primary full" id="btn-submit" disabled>Submit design</button>
+      </div>
+    </aside>
+
+    <div id="tour" class="tour" hidden>
+      <div class="tour-step" id="tour-step"></div>
+      <h3 id="tour-title"></h3>
+      <p id="tour-text"></p>
+      <div class="tour-actions">
+        <button class="btn ghost small" id="tour-skip">Close</button>
+        <button class="btn small" id="tour-prev">Back</button>
+        <button class="btn primary small" id="tour-next">Next</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================== LEADERBOARD -->
+  <section id="screen-board" class="screen" aria-label="Leaderboard">
+    <header class="home-header">
+      <div class="brand">
+        <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161c24"/><path d="M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z" fill="#f5a524"/></svg>
+        <div><div class="brand-title">Leaderboard</div><div class="brand-sub" id="board-session">—</div></div>
+      </div>
+      <div class="row-gap">
+        <span class="live" id="board-live"><span class="dot"></span>Live</span>
+        <button class="btn ghost small" id="board-back">Back to design</button>
+      </div>
+    </header>
+    <main class="board-main">
+      <div id="my-result" class="card my-result" hidden></div>
+      <div id="board" class="board"></div>
+    </main>
+  </section>
+
+  <!-- ===================================================== SUBMIT DIALOG -->
+  <dialog id="dlg-submit" class="dialog">
+    <form method="dialog">
+      <h2>Submit your design?</h2>
+      <p class="muted">You can submit once per team name. Your layout will be scored and added to the leaderboard.</p>
+      <div id="dlg-summary"></div>
+      <p class="error" id="dlg-error" hidden></p>
+      <div class="dialog-actions">
+        <button class="btn ghost" value="cancel">Keep editing</button>
+        <button class="btn primary" id="dlg-confirm" value="confirm">Submit now</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

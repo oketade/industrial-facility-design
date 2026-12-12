@@ -1,0 +1,501 @@
+// ---------------------------------------------------------------------------
+// js/app.js — participant app controller: screens, join form, challenge HUD,
+// live scoring, site tour, submission and leaderboard.
+// ---------------------------------------------------------------------------
+import { BUILDINGS, BUILDING_BY_ID } from './data/buildings.js';
+import { TOUR } from './data/site.js';
+import { scoreLayout } from './game/scoring.js';
+import * as api from './net/api.js';
+import { renderLeaderboard, esc } from './ui/leaderboard.js';
+import { scoreCardHTML, guideHTML } from './ui/scorecard.js';
+import { showPhoneResult } from './ui/ceremony.js';
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+
+// ---------- persistent per-device state (best effort) ----------
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* blocked */ } },
+};
+let profile = store.get('ifd.profile', null);      // { name, mode, members }
+let session = null;
+let result = scoreLayout({});
+let ui = null;                                     // challenge UI, created lazily
+let boardUnsub = null;
+const submittedKey = () => `ifd.submitted.${session?.id || 'none'}`;
+const mySubmission = () => (session ? store.get(submittedKey(), null) : null);
+
+// =====================================================================
+// Screens + hash routing
+// =====================================================================
+function show(name) {
+  $$('.screen').forEach(s => s.classList.toggle('active', s.id === `screen-${name}`));
+  if (name === 'challenge') enterChallenge();
+  if (name === 'board') enterBoard(); else { boardUnsub?.(); boardUnsub = null; }
+  if (location.hash !== `#${name}`) history.replaceState(null, '', `#${name}`);
+}
+function route() {
+  const h = location.hash.slice(1);
+  if (h === 'challenge' && profile) show('challenge');
+  else if (h === 'board') show('board');
+  else show('home');
+}
+window.addEventListener('hashchange', route);
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-goto]'); if (!b) return;
+  location.hash = b.dataset.goto;
+});
+
+function toast(msg, bad = false) {
+  const t = $('#toast'); t.textContent = msg; t.classList.toggle('bad', bad); t.classList.add('show');
+  clearTimeout(toast.timer); toast.timer = setTimeout(() => t.classList.remove('show'), 3200);
+}
+
+// =====================================================================
+// Home: join form + session badge
+// =====================================================================
+const form = $('#join-form');
+/** Which play modes the current session allows: 'both' | 'team' | 'solo'. */
+const sessionPlayMode = () => session?.play_mode || 'both';
+const effectiveMode = () => (sessionPlayMode() === 'both' ? profile?.mode || 'solo' : sessionPlayMode());
+function syncPlayModeLock() {
+  const pm = sessionPlayMode();
+  for (const r of form.querySelectorAll('input[name=mode]')) {
+    const allowed = pm === 'both' || r.value === pm;
+    r.disabled = !allowed; r.closest('label').classList.toggle('disabled', !allowed);
+    if (!allowed && r.checked) form.querySelector(`input[name=mode][value=${pm}]`).checked = true;
+  }
+  $('#mode-note').textContent = pm === 'solo' ? 'This round is solo only.' : pm === 'team' ? 'This round is teams only.' : '';
+  syncModeFields();
+}
+function syncModeFields() {
+  const solo = form.mode.value === 'solo';
+  $('#name-label').textContent = solo ? 'Your nickname' : 'Team name';
+  $('#team-name').placeholder = solo ? 'e.g. Alex' : 'e.g. Steel Planners';
+  $('#members-field').hidden = solo;
+}
+form.addEventListener('change', syncModeFields);
+if (profile) {
+  form.mode.value = profile.mode; $('#team-name').value = profile.name; $('#team-members').value = profile.members || '';
+}
+syncModeFields();
+form.addEventListener('submit', e => {
+  e.preventDefault();
+  const name = $('#team-name').value.trim();
+  if (!name) { $('#team-name').focus(); return; }
+  profile = { name: name.slice(0, 30), mode: form.mode.value, members: form.mode.value === 'team' ? $('#team-members').value.trim() : '' };
+  if (window.__sfxUnlock) window.__sfxUnlock();
+  store.set('ifd.profile', profile);
+  location.hash = 'challenge';
+});
+
+function renderSessionBadge() {
+  const b = $('#session-badge');
+  b.className = 'session-badge';
+  let text;
+  if (!api.online) { b.classList.add('offline'); text = 'Offline demo mode — results stay on this device'; }
+  else if (!session) text = 'Waiting for the presenter to start a session';
+  else {
+    b.classList.add(session.status);
+    const kind = api.isChallenge(session) ? 'CHALLENGE' : 'PRACTICE';
+    text = `${kind} · ` + ({ lobby: `${session.name}: explore & design now, submissions open soon`,
+             open: `${session.name}: submissions are OPEN`,
+             closed: `${session.name}: submissions closed` }[session.status] || session.name);
+  }
+  b.querySelector('span:last-child').textContent = text;
+}
+
+api.watchSession(s => {
+  const prev = session;
+  session = s;
+  renderSessionBadge();
+  syncPlayModeLock();
+  if (ui?.placement) {
+    checkDraftSession();
+    if (api.isChallenge(prev) !== api.isChallenge(s) || prev?.id !== s?.id) renderScorePanel();
+    refreshSubmitState();
+  }
+  if (ui && prev?.id === s?.id && prev?.status && prev.status !== s?.status && s?.status === 'open') toast('Submissions are now open!');
+  const boardActive = $('#screen-board').classList.contains('active');
+  if (boardActive && (prev?.id !== s?.id || prev?.revealed !== s?.revealed)) enterBoard();
+  if (s?.revealed && !prev?.revealed) celebrateIfNeeded();
+  tickTimer();
+});
+
+// A new session (e.g. practice → challenge) starts from an empty site.
+function checkDraftSession() {
+  if (!session || !ui?.placement) return;
+  const sid = store.get('ifd.draftSid', null);
+  if (sid && sid !== session.id) {
+    store.set('ifd.draftSid', session.id);
+    if (Object.keys(ui.placement.getLayout()).length) {
+      ui.placement.reset();
+      toast(api.isChallenge(session) ? 'New round: the challenge has started. Start from an empty site!' : 'New round started: empty site.');
+    }
+  } else if (!sid) store.set('ifd.draftSid', session.id);
+}
+
+// ---------- countdown (topbar + home badge) ----------
+const fmtTime = ms => { const t = Math.ceil(ms / 1000); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+let lastLeft = null;
+function tickTimer() {
+  const el = $('#timer-chip');
+  const left = session?.status === 'open' ? api.timeLeft(session) : null;
+  if (left == null) { el.hidden = true; lastLeft = null; return; }
+  el.hidden = false;
+  el.querySelector('b').textContent = left > 0 ? fmtTime(left) : '0:00';
+  el.classList.toggle('urgent', left > 0 && left <= 60000);
+  el.classList.toggle('over', left === 0);
+  if (lastLeft != null) {
+    if (lastLeft > 60000 && left <= 60000) toast('⏱ One minute left!');
+    if (lastLeft > 0 && left === 0) { toast('⏱ Time is up!', true); refreshSubmitState(); }
+  }
+  lastLeft = left;
+}
+setInterval(tickTimer, 250);
+
+// =====================================================================
+// Challenge screen
+// =====================================================================
+async function enterChallenge() {
+  if (!profile) { location.hash = 'home'; return; }
+  $('#chip-name').textContent = profile.name;
+  $('#chip-mode').textContent = effectiveMode() === 'solo' ? 'SOLO' : 'TEAM';
+  if (ui) { ui.world.requestRender(); return; }
+
+  ui = { building: true };
+  try {
+    // Load the 3D engine only when needed: the home screen stays light and fast.
+    const [{ createWorld }, { buildCampus }, { createPlacement }] = await Promise.all([
+      import('./scene/world.js'), import('./scene/campus.js'), import('./game/placement.js')]);
+    const container = $('#viewport');
+    const world = createWorld(container);
+    const campus = buildCampus(world);
+    const placement = createPlacement(world, container, {
+      onChange: onLayoutChange,
+      onSelect: onSelectBuilding,
+      onMode: onPlacementMode,
+    });
+    ui = { world, campus, placement, tourIndex: -1 };
+    buildCatalogue();
+    bindChallengeControls();
+    await placement.ready;
+    await placement.setLayout(store.get('ifd.draft', {}), { silent: true });
+    onLayoutChange(placement.getLayout());
+    checkDraftSession();
+    $('#loading').classList.add('done');
+    world.views.overview();
+    if (!store.get('ifd.toured', false) && !Object.keys(placement.getLayout()).length) startTour();
+  } catch (err) {
+    console.error(err);
+    $('#loading').innerHTML = `<div style="max-width:420px;text-align:center;padding:20px">
+      <b>The 3D view could not start.</b><br><span class="muted">${esc(err.message)}</span><br><br>
+      Try a recent Chrome, Edge, Safari or Firefox with WebGL enabled.</div>`;
+    ui = null;
+  }
+}
+
+function buildCatalogue() {
+  const ul = $('#catalogue');
+  ul.innerHTML = BUILDINGS.map(b => `
+    <li class="bcard" data-id="${b.id}" tabindex="0" role="button" aria-label="Place ${esc(b.name)}">
+      <div class="bicon" style="background:${b.color}"><span style="aspect-ratio:${b.w}/${b.d}"></span></div>
+      <div><div class="bname">${esc(b.name)}</div><div class="bmeta">${b.w} × ${b.d} m</div></div>
+      <span class="bstate">PLACE</span>
+      <p class="bdesc">${esc(b.desc)}</p>
+    </li>`).join('');
+  let lastPointer = 'mouse';
+  for (const li of $$('.bcard', ul)) {
+    const id = li.dataset.id;
+    li.addEventListener('pointerdown', e => {
+      lastPointer = e.pointerType;
+      if (e.pointerType === 'mouse' && e.button === 0 && !ui.placement.getLayout()[id]) {
+        e.preventDefault();
+        ui.placement.startPlacing(id, { fromCard: true });
+      }
+    });
+    li.addEventListener('click', () => {
+      const placed = ui.placement.getLayout()[id];
+      if (placed) { ui.placement.select(id); ui.placement.focusSelected(); return; }
+      if (lastPointer !== 'mouse') ui.placement.startPlacing(id);
+    });
+    li.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); lastPointer = 'keyboard'; li.click(); } });
+  }
+}
+
+function onPlacementMode(mode, id) {
+  $$('.bcard').forEach(li => li.classList.toggle('placing', mode === 'placing' && li.dataset.id === id));
+  const hint = $('#hint');
+  if (mode === 'placing') {
+    const touch = matchMedia('(pointer: coarse)').matches;
+    hint.textContent = touch ? `Tap the map to place the ${BUILDING_BY_ID[id].short}` :
+      `Drop or click on the map to place the ${BUILDING_BY_ID[id].short} · R rotates · Esc cancels`;
+    hint.hidden = false;
+    setSheet(false);
+  } else hint.hidden = true;
+}
+
+function onSelectBuilding(id) {
+  $$('.bcard').forEach(li => li.classList.toggle('selected', li.dataset.id === id));
+  const bar = $('#sel-bar');
+  if (!id) { bar.hidden = true; return; }
+  const def = BUILDING_BY_ID[id];
+  $('#sel-swatch').style.background = def.color;
+  $('#sel-name').textContent = def.name;
+  renderSelIssue();
+  bar.hidden = false;
+  hideTour();
+}
+function renderSelIssue() {
+  const id = ui?.placement?.selected; if (!id) return;
+  const iss = result.issues[id] || [];
+  const el = $('#sel-issue');
+  el.textContent = iss.length ? `⚠ ${iss[0]}${iss.length > 1 ? ` (+${iss.length - 1})` : ''}` : '✓ Valid position · drag to move';
+  el.classList.toggle('ok', !iss.length);
+}
+
+function onLayoutChange(layout) {
+  store.set('ifd.draft', layout);
+  if (session) store.set('ifd.draftSid', session.id);
+  const prev = result.total;
+  result = scoreLayout(layout);
+  ui.placement.setIssues(result.issues);
+  renderScoreChip(prev !== result.total);
+  // Catalogue states
+  $('#placed-count').textContent = `${result.placed}/${BUILDINGS.length}`;
+  for (const li of $$('.bcard')) {
+    const id = li.dataset.id, placed = Boolean(layout[id]), bad = (result.issues[id] || []).length > 0;
+    const st = li.querySelector('.bstate');
+    st.textContent = !placed ? 'PLACE' : bad ? 'FIX' : '✓';
+    st.className = `bstate ${placed ? (bad ? 'err' : 'ok') : ''}`;
+    li.classList.toggle('bad', bad);
+  }
+  renderScorePanel();
+  renderSelIssue();
+  renderStepper();
+  refreshSubmitState();
+}
+
+const hideScore = () => api.resultsHidden(session);
+function renderScoreChip(bump = false) {
+  const chip = $('#score-chip');
+  const hidden = hideScore();
+  chip.classList.toggle('hidden-score', hidden);
+  chip.querySelector('.lbl').textContent = hidden ? 'Guide' : 'Score';
+  $('#score-val').textContent = hidden ? '🔒' : Math.round(result.total);
+  chip.querySelector('.max').textContent = hidden ? '' : '/100';
+  chip.title = hidden ? 'Open the guidelines' : 'Open score breakdown';
+  if (bump && !hidden) { chip.classList.remove('bump'); void chip.offsetWidth; chip.classList.add('bump'); }
+}
+function renderScorePanel() {
+  const hidden = hideScore();
+  $('#score-panel').innerHTML = hidden ? guideHTML(result) : scoreCardHTML(result);
+  $('[data-tab="score"]').textContent = hidden ? 'Guide' : 'Score';
+  renderScoreChip();
+}
+
+function currentStage() {
+  if (mySubmission()) return 4;
+  if (result.complete) return 3;
+  if (result.placed > 0) return 2;
+  return 1;
+}
+function renderStepper() {
+  const s = currentStage();
+  for (const li of $$('#stepper li')) {
+    const n = Number(li.dataset.stage);
+    li.classList.toggle('done', n < s);
+    li.classList.toggle('current', n === s);
+  }
+}
+
+function refreshSubmitState() {
+  if (!ui?.placement) return;
+  const btn = $('#btn-submit'), note = $('#submit-note');
+  const mine = mySubmission();
+  let msg = '', warn = false, enabled = false, label = 'Submit design';
+  const timeUp = session?.status === 'open' && api.timeLeft(session) === 0;
+  if (mine) { msg = api.resultsHidden(session) ? 'Submitted ✓ Results are revealed at the end.' : `Submitted ✓ ${mine.total} pts`; label = 'View leaderboard'; enabled = true; }
+  else if (!session) { msg = 'Waiting for the presenter to start a session.'; warn = true; }
+  else if (session.status === 'lobby') { msg = 'Keep designing: submissions open when the presenter says go.'; warn = true; }
+  else if (session.status === 'closed' || timeUp) { msg = timeUp ? '⏱ Time is up: submissions are closed.' : 'Submissions are closed for this session.'; warn = true; }
+  else if (!result.complete) { msg = `Place all ${BUILDINGS.length} facilities to submit (${result.placed}/${BUILDINGS.length}).`; }
+  else if (!result.canSubmit) { msg = 'Fix buildings outside the site first.'; warn = true; }
+  else { enabled = true; msg = hideScore() ? 'Ready to submit. You can submit only once!' : api.online ? `Ready: ${result.total} points` : 'Offline demo: result saved on this device.'; }
+  btn.disabled = !enabled; btn.textContent = label;
+  note.textContent = msg; note.classList.toggle('warn', warn);
+  renderStepper();
+}
+
+// ---------- mobile bottom sheet ----------
+const isSheet = () => matchMedia('(max-width: 760px)').matches;
+function setSheet(open) {
+  if (!isSheet()) return;
+  $('#panel').classList.toggle('collapsed', !open);
+  document.body.classList.toggle('sheet-collapsed', !open);
+}
+function openTab(name) {
+  $$('.tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  $$('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === name));
+  setSheet(true);
+}
+
+function bindChallengeControls() {
+  const { placement, world, campus } = ui;
+  $$('.tabs button').forEach(b => b.addEventListener('click', () => openTab(b.dataset.tab)));
+  $('#sheet-handle').addEventListener('click', () => setSheet($('#panel').classList.contains('collapsed')));
+  $('#score-chip').addEventListener('click', () => openTab('score'));
+  $('#btn-rotate').addEventListener('click', () => placement.rotate());
+  $('#btn-remove').addEventListener('click', () => placement.remove());
+  $('#btn-focus').addEventListener('click', () => placement.focusSelected());
+  $('#btn-deselect').addEventListener('click', () => placement.select(null));
+  $('#btn-reset').addEventListener('click', () => {
+    if (confirm('Remove all buildings from the site?')) { placement.reset(); toast('Layout cleared'); }
+  });
+  $$('[data-view]').forEach(b => b.addEventListener('click', () => world.views[b.dataset.view]()));
+  const toggles = {
+    grid: v => campus.setGrid(v),
+    labels: v => { campus.setLabels(v); placement.setLabels(v); },
+    routes: v => { placement.setRoutes(v); $('#route-legend').hidden = !v; },
+  };
+  $$('[data-toggle]').forEach(b => b.addEventListener('click', () => {
+    const on = !b.classList.contains('on'); b.classList.toggle('on', on); toggles[b.dataset.toggle](on);
+  }));
+  $$('#stepper button').forEach(b => b.addEventListener('click', () => {
+    const n = Number(b.closest('li').dataset.stage);
+    if (n === 1) { openTab('site'); startTour(); }
+    if (n === 2) openTab('buildings');
+    if (n === 3) {
+      openTab('score');
+      const r = $('[data-toggle="routes"]'); if (!r.classList.contains('on')) r.click();
+    }
+    if (n === 4) $('#btn-submit').click();
+  }));
+  $('#btn-tour').addEventListener('click', startTour);
+  $('#tour-next').addEventListener('click', () => tourGo(ui.tourIndex + 1));
+  $('#tour-prev').addEventListener('click', () => tourGo(ui.tourIndex - 1));
+  $('#tour-skip').addEventListener('click', hideTour);
+  $('#btn-submit').addEventListener('click', openSubmit);
+  if (isSheet()) setSheet(true);
+}
+
+// ---------- Stage 1: site tour ----------
+function startTour() { if (!ui?.world) return; placementCancel(); tourGo(0); }
+function placementCancel() { ui.placement.cancelPlacing(); ui.placement.select(null); }
+function tourGo(i) {
+  if (i >= TOUR.length) { hideTour(); openTab('buildings'); toast('Now drag the facilities onto the site'); return; }
+  ui.tourIndex = Math.max(0, i);
+  const t = TOUR[ui.tourIndex];
+  $('#tour-step').textContent = `Stage 1 · Site tour ${ui.tourIndex + 1}/${TOUR.length}`;
+  $('#tour-title').textContent = t.title;
+  $('#tour-text').textContent = t.text;
+  $('#tour-prev').disabled = ui.tourIndex === 0;
+  $('#tour-next').textContent = ui.tourIndex === TOUR.length - 1 ? 'Start designing' : 'Next';
+  $('#tour').hidden = false;
+  setSheet(false);
+  ui.world.flyTo(t.x, t.y, t.dist, { polar: t.id === 'overview' ? 0.8 : 0.95 });
+}
+function hideTour() { $('#tour').hidden = true; store.set('ifd.toured', true); }
+
+// ---------- Stage 4: submit ----------
+function openSubmit() {
+  if (mySubmission()) { location.hash = 'board'; return; }
+  if (!session || session.status !== 'open') { toast('Submissions are not open yet.', true); return; }
+  if (api.timeLeft(session) === 0) { toast('Time is up: submissions are closed.', true); return; }
+  if (!result.canSubmit) { toast('Place all facilities first.', true); return; }
+  const r = scoreLayout(ui.placement.getLayout());
+  const who = `<div class="sum-row"><span>${effectiveMode() === 'solo' ? 'Player' : 'Team'}</span><b>${esc(profile.name)}</b></div>`;
+  $('#dlg-summary').innerHTML = hideScore() ? `
+    <div style="margin:10px 0">${who}
+      <p class="muted">🔒 This is the challenge round: your score stays secret until the presenter reveals the winners.
+      ${r.penalties.length ? `<br><b style="color:#ff9a9d">⚠ Your layout still breaks ${r.penalties.length} rule${r.penalties.length > 1 ? 's' : ''}. Check the Guide tab before submitting.</b>` : ''}</p>
+    </div>` : `
+    <div style="margin:10px 0">${who}
+      ${r.criteria.map(c => `<div class="sum-row"><span>${c.name}</span><b>${c.score} / ${c.max}</b></div>`).join('')}
+      <div class="sum-row"><span>Penalties</span><b style="color:#ff9a9d">${r.penaltyTotal}</b></div>
+      <div class="sum-total"><span>Total</span><b>${r.total}</b></div>
+    </div>`;
+  $('#dlg-error').hidden = true;
+  const dlg = $('#dlg-submit');
+  const confirmBtn = $('#dlg-confirm');
+  confirmBtn.disabled = false; confirmBtn.textContent = 'Submit now';
+  dlg.showModal();
+  confirmBtn.onclick = async ev => {
+    ev.preventDefault();
+    confirmBtn.disabled = true; confirmBtn.textContent = 'Submitting…';
+    try {
+      const mode = effectiveMode();
+      const saved = await api.submitDesign({ session, team: profile.name, mode, members: mode === 'team' ? profile.members : '', layout: ui.placement.getLayout(), result: r });
+      store.set(submittedKey(), { id: saved.id, total: saved.total });
+      dlg.close();
+      refreshSubmitState();
+      toast(hideScore() ? 'Design submitted! Results at the end 🤞' : 'Design submitted!');
+      location.hash = 'board';
+    } catch (err) {
+      $('#dlg-error').textContent = err.message; $('#dlg-error').hidden = false;
+      confirmBtn.disabled = false; confirmBtn.textContent = 'Try again';
+    }
+  };
+}
+
+// =====================================================================
+// Leaderboard screen
+// =====================================================================
+let knownIds = new Set();
+function enterBoard() {
+  boardUnsub?.(); boardUnsub = null;
+  $('#board-live').classList.toggle('offline', !api.online);
+  $('#board-live').lastChild.textContent = api.online ? 'Live' : 'Offline (this device)';
+  $('#board-back').textContent = profile ? 'Back to design' : 'Join the challenge';
+  $('#board-back').onclick = () => { location.hash = profile ? 'challenge' : 'home'; };
+  if (!session) { $('#board-session').textContent = 'No active session'; renderLeaderboard($('#board'), []); return; }
+  $('#board-session').textContent = session.name;
+  if (api.resultsHidden(session)) {
+    const mine = mySubmission();
+    $('#my-result').hidden = true;
+    $('#board').innerHTML = `<div class="empty hidden-board"><div class="lock-big">🔒</div><b>Results are secret until the end.</b><br>
+      ${mine ? 'Your design is in. Watch the big screen for the winners!' : 'Keep designing and submit before the time runs out.'}</div>`;
+    return;
+  }
+  knownIds = new Set();
+  let first = true;
+  boardUnsub = api.watchSubmissions(session.id, rows => {
+    const mine = mySubmission();
+    const newIds = first ? new Set() : new Set(rows.filter(r => !knownIds.has(r.id)).map(r => r.id));
+    rows.forEach(r => knownIds.add(r.id)); first = false;
+    renderLeaderboard($('#board'), rows, { meId: mine?.id, newIds });
+    const me = rows.find(r => r.id === mine?.id);
+    const box = $('#my-result');
+    if (me) {
+      box.hidden = false;
+      box.innerHTML = `<div class="big">${me.total}</div>
+        <div><b>${esc(me.team_name)}</b>, you are ranked <b>#${me.rank}</b> of ${rows.length}.<br>
+        <span class="muted">${me.rank === 1 ? 'You are currently leading! 🏆' : `${(rows[0].total - me.total).toFixed(1)} points behind the leader.`}</span></div>`;
+    } else box.hidden = true;
+  });
+}
+
+// ---------- reveal: personal result on the phone ----------
+async function celebrateIfNeeded() {
+  const mine = mySubmission();
+  if (!session?.revealed || !mine) return;
+  const key = `ifd.celebrated.${session.id}`;
+  if (store.get(key, false)) return;
+  try {
+    const rows = api.rank(await api.fetchSubmissions(session.id));
+    const pos = rows.findIndex(r => r.id === mine.id);
+    if (pos < 0) return;
+    store.set(key, true);
+    // Wait a little: the presenter reveals bronze → silver → gold on the big screen first.
+    setTimeout(() => showPhoneResult({ position: pos + 1, of: rows.length, total: rows[pos].total, name: rows[pos].team_name }), pos < 3 ? 6000 : 1500);
+    renderScorePanel(); refreshSubmitState();
+  } catch (e) { console.warn(e); }
+}
+
+// ---------- start ----------
+// ?debug exposes internals in the console for testing (e.g. __ifd.ui().placement.setLayout({...})).
+if (new URLSearchParams(location.search).has('debug')) window.__ifd = { ui: () => ui, scoreLayout, api };
+renderSessionBadge();
+route();
+if (new URLSearchParams(location.search).has('debug')) window.__ifd.showPhoneResult = showPhoneResult;

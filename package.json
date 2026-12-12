@@ -1,0 +1,6 @@
+{
+  "name": "industrial-facility-design",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node --test" }
+}

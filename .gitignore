@@ -1,0 +1,17 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Node (no dependencies are needed, but just in case)
+node_modules/
+
+# Unreal Engine project caches (huge, machine-specific; never upload)
+unreal/IndustrialCampus/Binaries/
+unreal/IndustrialCampus/Intermediate/
+unreal/IndustrialCampus/Saved/
+unreal/IndustrialCampus/DerivedDataCache/
+unreal/IndustrialCampus/Content/
+*.uasset
+*.umap

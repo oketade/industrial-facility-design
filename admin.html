@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Presenter Console</title>
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#0d1117">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Cpath d='M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z' fill='%23f5a524'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/ceremony.css">
+  <link rel="stylesheet" href="css/admin.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode-generator@1.4.4/qrcode.js"></script>
+</head>
+<body class="admin-body">
+  <div class="home-bg" aria-hidden="true"></div>
+  <header class="home-header">
+    <div class="brand">
+      <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161c24"/><path d="M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z" fill="#f5a524"/></svg>
+      <div><div class="brand-title">Presenter Console</div><div class="brand-sub">Industrial Facility Design Challenge</div></div>
+    </div>
+    <div class="row-gap">
+      <span id="who" class="muted"></span>
+      <button class="btn ghost small" id="btn-present">Presenter screen</button>
+      <button class="btn ghost small" id="btn-logout" hidden>Sign out</button>
+    </div>
+  </header>
+
+  <!-- Login -->
+  <main id="login-view" class="admin-main narrow" hidden>
+    <form id="login-form" class="card">
+      <h2>Presenter sign-in <small>Use the account you created in Supabase → Authentication → Users.</small></h2>
+      <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="username"></label>
+      <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
+      <p class="error" id="login-error" hidden></p>
+      <button class="btn primary full" type="submit">Sign in</button>
+    </form>
+  </main>
+
+  <!-- Console -->
+  <main id="console-view" class="admin-main" hidden>
+    <div id="offline-note" class="card note" hidden>
+      <b>Offline demo mode.</b> Supabase is not configured in <code>js/config.js</code>, so sessions and results live in
+      <i>this browser only</i>. Fine for rehearsing; configure Supabase before the lecture so phones share one leaderboard.
+    </div>
+
+    <section class="admin-grid">
+      <div class="card">
+        <h2>Session</h2>
+        <div class="session-line">
+          <div><div class="muted small">Current session <span id="s-kind" class="kind-pill" hidden></span> <span id="s-play" class="muted small"></span></div><div id="s-name" class="s-name">—</div></div>
+          <span id="s-status" class="status-pill">—</span>
+        </div>
+        <div class="btn-row">
+          <button class="btn" id="btn-lobby" title="Participants can join and design, but not submit yet">Lobby</button>
+          <button class="btn primary" id="btn-open">Open submissions</button>
+          <button class="btn" id="btn-close">Close submissions</button>
+        </div>
+        <div class="timer-box">
+          <span class="muted small">Timer</span>
+          <input id="t-min" type="number" min="1" max="90" value="10" aria-label="Minutes"> <span class="muted small">min</span>
+          <button class="btn primary small" id="btn-tstart" title="Opens submissions and starts the countdown. Submissions close automatically at 0:00.">▶ Start timer &amp; open</button>
+          <button class="btn small" id="btn-tplus">+1 min</button>
+          <button class="btn small" id="btn-tstop">Stop timer</button>
+          <span id="t-left" class="timer-big">--:--</span>
+        </div>
+        <div class="timer-box">
+          <button class="btn reveal" id="btn-reveal">🏆 Reveal winners</button>
+          <span class="muted small" id="reveal-note">Plays the medal ceremony on this screen and shows everyone their result.</span>
+        </div>
+        <details class="new-session">
+          <summary>Start a new session / reset</summary>
+          <form id="new-form">
+            <div class="row-form">
+              <input id="new-name" maxlength="80" placeholder="Session name, e.g. Practice round / Final challenge" required>
+              <button class="btn primary" type="submit">Create</button>
+            </div>
+            <div class="opt-row">
+              <select id="new-kind" aria-label="Session type">
+                <option value="practice">Practice: live score visible</option>
+                <option value="challenge" selected>Challenge: score hidden, guide only</option>
+              </select>
+              <select id="new-play" aria-label="Who can play">
+                <option value="both" selected>Teams + solo</option>
+                <option value="team">Teams only</option>
+                <option value="solo">Solo only</option>
+              </select>
+            </div>
+          </form>
+          <p class="muted small">Creating a session archives the previous one. Participants automatically move to the new session and start from an empty site.
+          Suggested flow: <b>Practice</b> (5 min) → <b>Challenge</b> (10 min, timer) → <b>Reveal winners</b>.</p>
+          <button class="btn danger small" id="btn-clear">Delete all submissions in this session</button>
+        </details>
+      </div>
+
+      <div class="card qr-card">
+        <h2>Join link</h2>
+        <div id="qr" class="qr"></div>
+        <input id="join-url" class="url-input" readonly>
+        <div class="btn-row"><button class="btn small" id="btn-copy">Copy link</button><a class="btn small" id="btn-openlink" target="_blank" rel="noopener">Open</a></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="board-head">
+        <h2>Leaderboard <small id="sub-count">0 submissions</small></h2>
+        <div class="row-gap">
+          <button class="btn small" id="btn-peek" hidden>👁 Peek at scores</button>
+          <button class="btn small" id="btn-reference">Show reference solution</button>
+        </div>
+      </div>
+      <div id="admin-board" class="board"></div>
+      <p class="muted small">✓ = score re-calculated from the stored layout matches the submitted score. ✗ = mismatch (possible tampering); the re-calculated score is shown.</p>
+    </section>
+  </main>
+
+  <!-- Presenter screen (fullscreen QR + leaderboard) -->
+  <div id="present" class="present" hidden>
+    <div class="present-left">
+      <div class="eyebrow">Scan to join</div>
+      <h1>Industrial Facility<br>Design Challenge</h1>
+      <div id="qr-big" class="qr big"></div>
+      <div id="present-url" class="present-url"></div>
+      <div id="present-status" class="status-pill big"></div>
+      <div id="present-timer" class="present-timer" hidden></div>
+    </div>
+    <div class="present-right">
+      <h2 id="present-title">Live leaderboard</h2>
+      <div id="present-board" class="board"></div>
+      <div id="present-hidden" class="present-hidden" hidden>
+        <div style="font-size:64px">🔒</div>
+        <div class="n" id="present-count">0</div>
+        <div style="font-size:22px">designs submitted</div>
+        <div class="muted">Scores stay secret until the reveal.</div>
+        <button class="btn reveal" id="present-reveal">🏆 Reveal winners</button>
+      </div>
+    </div>
+    <button class="icon-btn present-close" id="present-close" aria-label="Close presenter screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+  </div>
+
+  <!-- 3D layout viewer -->
+  <dialog id="viewer" class="viewer">
+    <div class="viewer-head">
+      <div><b id="v-title">Layout</b><div class="muted small" id="v-sub"></div></div>
+      <div class="row-gap">
+        <button class="btn small" id="v-routes">Routes</button>
+        <button class="btn small" id="v-top">Plan view</button>
+        <button class="icon-btn" id="v-close" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+    </div>
+    <div class="viewer-body">
+      <div id="v-canvas" class="viewer-canvas"></div>
+      <div id="v-score" class="viewer-score"></div>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <script type="module" src="js/admin.js"></script>
+</body>
+</html>
