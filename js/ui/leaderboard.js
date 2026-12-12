@@ -13,6 +13,20 @@ export const CRITERIA = [
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const fmt = n => (Math.round(Number(n) * 10) / 10).toString();
 
+/** Final results: the top 3 on a podium (2nd · 1st · 3rd), shown above the full ranking. */
+export function podiumHTML(rows, { meId = null } = {}) {
+  const top = rows.slice(0, 3);
+  if (!top.length) return '';
+  const col = (r, place) => !r ? '<div class="pr-col empty"></div>' : `
+    <div class="pr-col p${place}${r.id === meId ? ' me' : ''}">
+      <div class="pr-medal">${['🥇', '🥈', '🥉'][place - 1]}</div>
+      <div class="pr-name">${esc(r.team_name)}${r.id === meId ? ' <span class="tag you">YOU</span>' : ''}</div>
+      <div class="pr-score">${fmt(r.total)}<small> / 100</small></div>
+      <div class="pr-block">${place}</div>
+    </div>`;
+  return `<div class="podium-res">${col(top[1], 2)}${col(top[0], 1)}${col(top[2], 3)}</div>`;
+}
+
 /**
  * @param {HTMLElement} el
  * @param {Array} rows  ranked rows from api.rank()

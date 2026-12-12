@@ -67,3 +67,24 @@ body.admin-body { overflow-y: auto; }
 .present-hidden .wait-list { justify-content: center; max-width: 720px; }
 .present-hidden .wait-list li { font-size: 17px; padding: 7px 14px; }
 #t-blackout { background: var(--bg-2); color: var(--text); border: 1px solid var(--line-2); border-radius: 8px; padding: 6px 8px; font: inherit; }
+
+/* "Current round" card on the console → opens the live round page */
+.live-card { display: flex; align-items: center; gap: 10px; width: 100%; margin: -4px 0 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(229,72,77,.55);
+  background: rgba(229,72,77,.12); color: var(--text); font: 600 14px var(--font); text-align: left; cursor: pointer; }
+.live-card:hover { background: rgba(229,72,77,.2); }
+.live-card b { margin-left: auto; color: var(--accent); white-space: nowrap; }
+.live-card .lc-dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; box-shadow: 0 0 0 4px rgba(229,72,77,.25); animation: pulse-text 1.4s infinite; flex: none; }
+.live-card.lobby { border-color: rgba(245,165,36,.5); background: rgba(245,165,36,.1); }
+.live-card.lobby .lc-dot { background: var(--accent); box-shadow: 0 0 0 4px rgba(245,165,36,.2); }
+.live-card.done { border-color: rgba(63,178,127,.5); background: rgba(63,178,127,.1); }
+.live-card.done .lc-dot { background: var(--good); animation: none; box-shadow: none; }
+.present-close { position: fixed; top: 16px; right: 16px; z-index: 2; }
+.present #present-board .board-table { margin-bottom: 20px; }
+/* live round page: keep the timer on screen next to a wide leaderboard */
+.present { grid-template-columns: minmax(260px, 0.62fr) 1.6fr; }
+.present-left h1 { font-size: clamp(26px, 2.6vw, 40px); }
+.present-left .qr.big { width: min(100%, 240px); }
+.present-left .present-timer { font-size: clamp(44px, 5.5vw, 84px); }
+/* add time while teams are playing (live round page) */
+.present-addtime { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 6px; }
+.present-addtime span { color: var(--muted); font-size: 13px; font-weight: 600; margin-right: 2px; }

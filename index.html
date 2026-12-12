@@ -102,7 +102,7 @@
     </main>
     <footer class="home-footer">
       <span>Built with Three.js · environment designed with Unreal Engine world-building techniques</span>
-      <a href="admin.html">Presenter</a>
+      <a href="admin.html">Admin</a>
     </footer>
   </section>
 
@@ -191,6 +191,7 @@
     </div>
 
     <div id="hint" class="hint" hidden></div>
+    <div id="locked-banner" class="hint locked-banner" hidden>✓ Submitted: this is your design (view only)</div>
 
     <div id="sel-bar" class="sel-bar" hidden>
       <span class="sel-swatch" id="sel-swatch"></span>
@@ -258,6 +259,7 @@
       </div>
     </header>
     <main class="board-main">
+      <div id="podium" class="podium-wrap" hidden></div>
       <div id="my-result" class="card my-result" hidden></div>
       <div id="board" class="board"></div>
     </main>
@@ -268,7 +270,7 @@
     <div class="waiting-card">
       <div style="font-size:56px">⌛</div>
       <h2>This round has ended</h2>
-      <p class="waiting-sub">The link you opened belongs to an earlier session. Scan the <b>new QR code</b> on the presenter's screen to join the current round.</p>
+      <p class="waiting-sub">The link you opened belongs to an earlier session. Scan the <b>new QR code</b> on the big screen to join the current round.</p>
     </div>
   </div>
 
@@ -310,7 +312,7 @@
         </section>
       </div>
       <footer class="brief-foot">
-        <span class="muted" id="brief-note">The timer is controlled by the presenter.</span>
+        <span class="muted" id="brief-note">The timer is controlled by the admin.</span>
         <button class="btn primary" id="brief-begin" value="begin">Begin designing →</button>
       </footer>
     </form>

@@ -25,7 +25,8 @@ export function snapPosition(def, x, y, rot) {
   return { x: x0 + w / 2, y: y0 + d / 2, rot };
 }
 
-export function createPlacement(world, container, { onChange = () => {}, onSelect = () => {}, onMode = () => {}, readOnly = false } = {}) {
+export function createPlacement(world, container, { onChange = () => {}, onSelect = () => {}, onMode = () => {}, readOnly: readOnlyAtStart = false } = {}) {
+  let readOnly = readOnlyAtStart;       // switchable: a team's design becomes view-only after it is submitted
   const { scene, camera, controls, renderer } = world;
   const root = new THREE.Group(); root.name = 'buildings'; scene.add(root);
   const routes = new THREE.Group(); routes.name = 'routes'; routes.visible = false; scene.add(routes);
@@ -228,6 +229,7 @@ export function createPlacement(world, container, { onChange = () => {}, onSelec
 
   // ---- actions ----
   function rotate(id = selected) {
+    if (readOnly) return;
     if (placing && !id) {
       const def = BUILDING_BY_ID[placing.id], p = placing.preview || { x: SITE.width / 2, y: SITE.height / 2, rot: 0 };
       placing.preview = snapPosition(def, p.x, p.y, (p.rot + 90) % 360);
@@ -238,7 +240,7 @@ export function createPlacement(world, container, { onChange = () => {}, onSelec
     commit(id, { x: p.x, y: p.y, rot: (p.rot + 90) % 360 });
   }
   function remove(id = selected) {
-    if (!id || !layout[id]) return;
+    if (readOnly || !id || !layout[id]) return;
     delete layout[id];
     if (objs[id]) objs[id].group.visible = false;
     if (selected === id) select(null);
@@ -246,7 +248,8 @@ export function createPlacement(world, container, { onChange = () => {}, onSelec
     onChange(getLayout());
     world.requestRender();
   }
-  function reset() {
+  function reset({ force = false } = {}) {
+    if (readOnly && !force) return;
     cancelPlacing();
     for (const id of Object.keys(layout)) { delete layout[id]; if (objs[id]) objs[id].group.visible = false; }
     select(null); updateRoutes(); onChange(getLayout()); world.requestRender();
@@ -308,6 +311,8 @@ export function createPlacement(world, container, { onChange = () => {}, onSelec
   return {
     ready, startPlacing, cancelPlacing, select, rotate, remove, reset, setLayout, getLayout,
     setIssues, setLabels, setRoutes, focusSelected,
+    setReadOnly(v) { readOnly = Boolean(v); if (readOnly) { cancelPlacing(); if (drag) endDrag(); select(null); container.style.cursor = ''; } },
+    get readOnly() { return readOnly; },
     get selected() { return selected; }, get placing() { return placing?.id || null; },
     dispose() {
       container.removeEventListener('pointerdown', onPointerDown, { capture: true });

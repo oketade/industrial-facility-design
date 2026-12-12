@@ -4,7 +4,7 @@
 // ---------------------------------------------------------------------------
 import * as api from './net/api.js';
 import { scoreLayout } from './game/scoring.js';
-import { renderLeaderboard, esc } from './ui/leaderboard.js';
+import { renderLeaderboard, podiumHTML, esc } from './ui/leaderboard.js';
 import { scoreCardHTML } from './ui/scorecard.js';
 import { REFERENCE_LAYOUT } from './data/reference.js';
 import { startCeremony } from './ui/ceremony.js';
@@ -158,6 +158,8 @@ function drawRoom() {
   const min = Math.max(1, Math.min(90, Number($('#t-min').value) || 10));
   for (const b of [$('#btn-go'), $('#present-go')]) { b.hidden = !waitingRoom; b.textContent = `▶ Start ${api.kindLabel(session).toLowerCase()} (${min} min)`; }
   drawPresent();
+  drawConsoleBoard();
+  drawLiveCard();
 }
 
 /** Live race: every team's current score while building, submitted score once in.
@@ -192,9 +194,34 @@ function drawPresent() {
   // Alphabetical, never in score order: the list must not give the ranking away.
   $('#present-sub-list').innerHTML = fz ? [...rows].sort((a, b) => a.team_name.localeCompare(b.team_name)).map(r => `<li class="st-submitted">${esc(r.team_name)} <b>✓</b></li>`).join('') : '';
   if (view !== 'board') return;
-  if (race) renderLeaderboard($('#present-board'), raceRows().slice(0, 12), { race: true, empty: '<b>The race is on!</b><br>Teams appear here as soon as they place their first building.' });
-  else renderLeaderboard($('#present-board'), rows.slice(0, 12));
+  const final = view === 'board' && !race && (session?.revealed || st === 'closed');
+  $('#present-podium').hidden = !final || !rows.length;
+  if (final) $('#present-podium').innerHTML = podiumHTML(rows);
+  if (race) renderLeaderboard($('#present-board'), raceRows(), { race: true, empty: '<b>The race is on!</b><br>Teams appear here as soon as they place their first building.' });
+  else renderLeaderboard($('#present-board'), rows);
 }
+
+// ---------- live round page (the presenter screen) + "Current round" card on the console ----------
+function openLive() {
+  $('#qr-big').innerHTML = qrSvg(joinUrl);
+  $('#present-url').textContent = joinUrl;
+  $('#present').hidden = false;
+  drawPresent();
+  document.documentElement.requestFullscreen?.().catch(() => {});
+}
+function drawLiveCard() {
+  const card = $('#live-card'), st = session?.status;
+  card.hidden = !session || !['lobby', 'open', 'closed'].includes(st);
+  if (card.hidden) return;
+  const left = st === 'open' ? api.timeLeft(session) : null;
+  const n = roomRows.length;
+  card.className = `live-card ${st === 'lobby' ? 'lobby' : st === 'closed' ? 'done' : ''}`;
+  $('#live-card-text').textContent = st === 'lobby' ? `Waiting room · ${n} joined`
+    : st === 'open' ? `Current round: LIVE${left != null ? ` · ${fmtTime(left)} left` : ''} · ${rows.length} submitted`
+    : session.revealed ? 'Round finished · winners revealed' : 'Round finished · ready to reveal the winners';
+  card.querySelector('b').textContent = st === 'closed' ? (session.revealed ? 'Open results →' : 'Open live page →') : 'Open live page →';
+}
+$('#live-card').onclick = openLive;
 async function startChallenge() {
   const n = roomRows.length;
   if (!n && api.online && !confirm('Nobody has joined yet. Start anyway?')) return;
@@ -203,6 +230,7 @@ async function startChallenge() {
     session = await api.updateSession(session.id, { status: 'open', ends_at: new Date(Date.now() + min * 60000).toISOString() });
     store.set(raceKey(), { start: Date.now(), end: new Date(session.ends_at).getTime() });
     renderSession();
+    openLive();
   }, 'Started: everyone is in, the timer is running');
 }
 // Rehearsal/testing aid: admin.html?debug lets the console fake room members.
@@ -239,11 +267,19 @@ $('#btn-tstart').onclick = () => guard(async () => {
   session = await api.updateSession(session.id, { status: 'open', ends_at: new Date(Date.now() + min * 60000).toISOString() });
   renderSession();
 }, 'Timer started: submissions are open');
-$('#btn-tplus').onclick = () => guard(async () => {
-  const base = Math.max(Date.now(), new Date(session.ends_at).getTime());
-  session = await api.updateSession(session.id, { status: 'open', ends_at: new Date(base + 60000).toISOString() });
-  renderSession();
-}, '+1 minute');
+/** Extra time while teams are playing (also just after 0:00, before submissions close). */
+function addTime(min) {
+  if (!session?.ends_at) return;
+  guard(async () => {
+    const base = Math.max(Date.now(), new Date(session.ends_at).getTime());
+    session = await api.updateSession(session.id, { status: 'open', ends_at: new Date(base + min * 60000).toISOString() });
+    const d = raceData(); if (d.start) { d.end = new Date(session.ends_at).getTime(); store.set(raceKey(), d); }
+    lastFrozen = null;
+    renderSession();
+  }, `+${min} minute${min > 1 ? 's' : ''} added: every team's timer has moved forward`);
+}
+$('#btn-tplus').onclick = () => addTime(1);
+$('#present-addtime').addEventListener('click', e => { const b = e.target.closest('[data-add]'); if (b) addTime(Number(b.dataset.add)); });
 $('#btn-tstop').onclick = () => guard(async () => { session = await api.updateSession(session.id, { ends_at: null }); renderSession(); }, 'Timer stopped (submissions stay as they are)');
 
 let lastFrozen = null;
@@ -254,9 +290,11 @@ function tick() {
   const left = session?.status === 'open' ? api.timeLeft(session) : null;
   const txt = left == null ? '--:--' : fmtTime(left);
   $('#t-left').textContent = txt;
+  if (session?.status === 'open') drawLiveCard();          // keeps "· 7:42 left" ticking
   $('#t-left').classList.toggle('urgent', left != null && left <= 60000);
   const pt = $('#present-timer');
   pt.hidden = left == null; pt.textContent = `⏱ ${txt}`; pt.classList.toggle('urgent', left != null && left <= 60000);
+  $('#present-addtime').hidden = !(session?.status === 'open' && session.ends_at);
   // Time is up: close submissions a few seconds after 0:00, so the automatic
   // submissions sent by the teams' devices at the buzzer still arrive (the
   // database refuses anything later than 10 s after the end by itself).
@@ -298,14 +336,25 @@ function watchBoard() {
   unsubBoard = api.watchSubmissions(session.id, r => { rows = r; drawBoards(); });
 }
 function drawBoards() {
-  $('#sub-count').textContent = `${rows.length} submission${rows.length === 1 ? '' : 's'}`;
   const hidden = api.resultsHidden(session) || frozen();
   $('#admin-board').classList.toggle('secret', hidden && !peek);
   $('#btn-peek').hidden = !hidden;
   $('#btn-peek').textContent = peek ? '🙈 Hide scores' : '👁 Peek at scores';
   $('#present-count').textContent = rows.length;
-  renderLeaderboard($('#admin-board'), rows, {
+  drawRoom();                      // also redraws the big screen and the console leaderboard
+}
+
+/** Console leaderboard: while the round runs, every team's live score (not only submissions). */
+function drawConsoleBoard() {
+  const live = session?.status === 'open' && !api.isChallenge(session);
+  const list = live ? raceRows() : rows;
+  const building = live ? list.filter(r => r.live).length : 0;
+  $('#sub-count').textContent = `${rows.length} submitted${live ? ` · ${building} building` : ''}`;
+  renderLeaderboard($('#admin-board'), list, {
+    race: live,
+    empty: live ? '<b>No scores yet.</b><br>Teams appear as soon as they place their first building.' : null,
     actions: r => {
+      if (r.live) return '<span class="muted small">building…</span>';
       const re = scoreLayout(r.layout || {}).total;
       const ok = Math.abs(re - Number(r.total)) < 0.15;
       return `<span class="verify ${ok ? 'ok' : 'bad'}" title="Re-calculated: ${re}">${ok ? '✓' : `✗ ${re}`}</span>
@@ -313,7 +362,6 @@ function drawBoards() {
         <button class="btn small danger" data-del="${r.id}" aria-label="Delete">✕</button>`;
     },
   });
-  drawRoom();                      // also redraws the big screen
 }
 $('#admin-board').addEventListener('click', e => {
   const v = e.target.closest('[data-view]'), d = e.target.closest('[data-del]');
@@ -323,12 +371,7 @@ $('#admin-board').addEventListener('click', e => {
 $('#btn-reference').onclick = () => openViewer(REFERENCE_LAYOUT, 'Reference solution', 'An expert layout for discussion; not the only good answer.');
 
 // ---------- presenter screen ----------
-$('#btn-present').onclick = () => {
-  $('#qr-big').innerHTML = qrSvg(joinUrl);
-  $('#present-url').textContent = joinUrl;
-  $('#present').hidden = false;
-  document.documentElement.requestFullscreen?.().catch(() => {});
-};
+$('#btn-present').onclick = openLive;
 $('#present-close').onclick = () => { $('#present').hidden = true; if (document.fullscreenElement) document.exitFullscreen(); };
 
 // ---------- 3D viewer ----------

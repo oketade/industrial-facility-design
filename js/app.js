@@ -6,7 +6,7 @@ import { BUILDINGS, BUILDING_BY_ID } from './data/buildings.js';
 import { TOUR } from './data/site.js';
 import { scoreLayout, validateLayout } from './game/scoring.js';
 import * as api from './net/api.js';
-import { renderLeaderboard, esc } from './ui/leaderboard.js';
+import { renderLeaderboard, podiumHTML, esc } from './ui/leaderboard.js';
 import { scoreDockHTML } from './ui/scorecard.js';
 import { showPhoneResult } from './ui/ceremony.js';
 
@@ -103,11 +103,11 @@ function renderSessionBadge() {
   b.className = 'session-badge';
   let text;
   if (!api.online) { b.classList.add('offline'); text = 'Offline demo mode — results stay on this device'; }
-  else if (!session) text = 'Waiting for the presenter to start a session';
+  else if (!session) text = 'Waiting for the admin to start a session';
   else {
     b.classList.add(session.status);
     const kind = api.kindLabel(session).toUpperCase();
-    text = `${kind} · ` + ({ lobby: `${session.name}: join now, the presenter starts the round soon`,
+    text = `${kind} · ` + ({ lobby: `${session.name}: join now, the admin starts the round soon`,
              open: `${session.name}: submissions are OPEN`,
              closed: `${session.name}: submissions closed` }[session.status] || session.name);
   }
@@ -215,7 +215,7 @@ function renderWaiting() {
   if (wait) {
     $('#wait-name').textContent = profile.name;
     $('#wait-kind').textContent = session ? `${session.name} · ${api.kindLabel(session)}` : 'Challenge';
-    $('#wait-msg').textContent = session ? `Waiting for the presenter to start the ${api.kindLabel(session).toLowerCase()}…` : 'Waiting for the presenter to open the session…';
+    $('#wait-msg').textContent = session ? `Waiting for the admin to start the ${api.kindLabel(session).toLowerCase()}…` : 'Waiting for the admin to open the session…';
     const me = profile.name.trim().toLowerCase();
     const list = roomList.some(m => m.name.trim().toLowerCase() === me) ? roomList : [{ name: profile.name, mode: effectiveMode() }, ...roomList];
     $('#wait-count').textContent = `${list.length} joined`;
@@ -265,7 +265,7 @@ function checkDraftSession() {
   if (sid && sid !== session.id) {
     store.set('ifd.draftSid', session.id);
     if (Object.keys(ui.placement.getLayout()).length) {
-      ui.placement.reset();
+      ui.placement.reset({ force: true });
       toast('New round: start from an empty site!');
     }
   } else if (!sid) store.set('ifd.draftSid', session.id);
@@ -499,15 +499,31 @@ function renderStepper() {
   }
 }
 
+// ---------- My design: once submitted, the layout stays on screen but is view-only ----------
+function applyLock() {
+  const locked = Boolean(mySubmission());
+  if (ui.placement.readOnly !== locked) {
+    ui.placement.setReadOnly(locked);
+    if (locked && isSheet()) { setDock(false, { remember: false }); setSheet(false); }   // phone: show the design itself
+  }
+  document.body.classList.toggle('locked', locked);
+  $('#locked-banner').hidden = !locked || !onChallengeScreen();
+}
+
 function refreshSubmitState() {
   if (!ui?.placement) return;
+  applyLock();
   const btn = $('#btn-submit'), note = $('#submit-note');
   const mine = mySubmission();
   let msg = '', warn = false, enabled = false, label = 'Submit design';
   const timeUp = session?.status === 'open' && api.timeLeft(session) === 0;
-  if (mine) { msg = (mine.auto ? 'Submitted automatically at 0:00 ✓ ' : 'Submitted ✓ ') + (api.resultsHidden(session) ? 'Results are revealed at the end.' : `${mine.total} pts`); label = 'View leaderboard'; enabled = true; }
-  else if (!session) { msg = 'Waiting for the presenter to start a session.'; warn = true; }
-  else if (session.status === 'lobby') { msg = 'Waiting for the presenter to start the round.'; warn = true; }
+  if (mine) {
+    msg = (mine.auto ? 'Submitted automatically at 0:00 ✓ ' : 'Submitted ✓ ') + (api.resultsHidden(session) ? 'Results are revealed at the end.' : `${mine.total} pts. Results after the reveal.`);
+    if (session?.revealed) { label = 'View results'; enabled = true; } else { label = 'Submitted ✓'; enabled = false; }
+  }
+  else if (session?.revealed) { msg = 'The winners have been revealed!'; label = 'View results'; enabled = true; }
+  else if (!session) { msg = 'Waiting for the admin to start a session.'; warn = true; }
+  else if (session.status === 'lobby') { msg = 'Waiting for the admin to start the round.'; warn = true; }
   else if (session.status === 'closed' || timeUp) { msg = timeUp ? '⏱ Time is up: submissions are closed.' : 'Submissions are closed for this session.'; warn = true; }
   else if (!result.complete) { msg = `Place all ${BUILDINGS.length} facilities to submit (${result.placed}/${BUILDINGS.length}).`; }
   else if (!result.canSubmit) { msg = 'Fix buildings outside the site first.'; warn = true; }
@@ -583,7 +599,7 @@ function openBrief() {
   $('#brief-step4').innerHTML = hidden
     ? 'Secret round: the score is <b>hidden</b>. Follow the guidelines in the right-hand panel and turn on <b>Routes</b> to see the flows.'
     : 'Watch the <b>live score</b> on the right and refine your layout. Open a criterion to see exactly what to improve.';
-  $('#brief-step5').innerHTML = 'Submit when the presenter opens submissions, before the timer runs out. You can submit <b>only once</b>.';
+  $('#brief-step5').innerHTML = 'Submit when the admin opens submissions, before the timer runs out. You can submit <b>only once</b>.';
   updateBriefTime();
   const dlg = $('#dlg-brief');
   if (!dlg.open) { dlg.showModal(); dlg.scrollTop = 0; requestAnimationFrame(() => { dlg.scrollTop = 0; }); }
@@ -593,7 +609,7 @@ function updateBriefTime() {
   $('#brief-time').textContent = left != null ? fmtTime(left) : '--:--';
   $('#brief-time-lbl').textContent = left != null ? 'Time remaining' : 'Timer';
   $('#brief-note').textContent = left != null ? 'The timer is running: submit before it reaches 0:00.'
-    : session?.status === 'open' ? 'Submissions are open.' : 'The presenter starts the timer when submissions open.';
+    : session?.status === 'open' ? 'Submissions are open.' : 'The admin starts the timer when submissions open.';
 }
 function bindBrief() {
   const dlg = $('#dlg-brief');
@@ -629,7 +645,7 @@ function hideTour() { $('#tour').hidden = true; store.set('ifd.toured', true); }
 
 // ---------- Stage 4: submit ----------
 function openSubmit() {
-  if (mySubmission()) { location.hash = 'board'; return; }
+  if (mySubmission() || session?.revealed) { location.hash = 'board'; return; }
   if (!session || session.status !== 'open') { toast('Submissions are not open yet.', true); return; }
   if (api.timeLeft(session) === 0) { toast('Time is up: submissions are closed.', true); return; }
   if (!result.canSubmit) { toast('Place all facilities first.', true); return; }
@@ -637,7 +653,7 @@ function openSubmit() {
   const who = `<div class="sum-row"><span>${effectiveMode() === 'solo' ? 'Player' : 'Team'}</span><b>${esc(profile.name)}</b></div>`;
   $('#dlg-summary').innerHTML = hideScore() ? `
     <div style="margin:10px 0">${who}
-      <p class="muted">🔒 This is the secret round: your score stays secret until the presenter reveals the winners.
+      <p class="muted">🔒 This is the secret round: your score stays secret until the admin reveals the winners.
       ${r.penalties.length ? `<br><b style="color:#ff9a9d">⚠ Your layout still breaks ${r.penalties.length} rule${r.penalties.length > 1 ? 's' : ''}. Check the guidelines in the right-hand panel before submitting.</b>` : ''}</p>
     </div>` : `
     <div style="margin:10px 0">${who}
@@ -660,8 +676,7 @@ function openSubmit() {
       dlg.close();
       refreshSubmitState();
       syncRoom();
-      toast(hideScore() ? 'Design submitted! Results at the end 🤞' : 'Design submitted!');
-      location.hash = 'board';
+      toast('Design submitted! This is your design, view only. Results after the reveal 🤞');
     } catch (err) {
       $('#dlg-error').textContent = err.message; $('#dlg-error').hidden = false;
       confirmBtn.disabled = false; confirmBtn.textContent = 'Try again';
@@ -677,10 +692,11 @@ function enterBoard() {
   boardUnsub?.(); boardUnsub = null;
   $('#board-live').classList.toggle('offline', !api.online);
   $('#board-live').lastChild.textContent = api.online ? 'Live' : 'Offline (this device)';
-  $('#board-back').textContent = profile ? 'Back to design' : 'Join the challenge';
+  $('#board-back').textContent = !profile ? 'Join the challenge' : mySubmission() ? 'View my design' : 'Back to design';
+  $('#podium').hidden = true;
   $('#board-back').onclick = () => { location.hash = profile ? 'challenge' : 'home'; };
   if (!session) { $('#board-session').textContent = 'No active session'; renderLeaderboard($('#board'), []); return; }
-  $('#board-session').textContent = session.name;
+  $('#board-session').textContent = session.revealed ? `${session.name} · final results` : session.name;
   // Before the reveal, phones never show other teams' scores: the big screen is the
   // leaderboard (live race, then the score blackout and the ceremony).
   if (!session.revealed && api.online) {
@@ -689,7 +705,7 @@ function enterBoard() {
     $('#board').innerHTML = `<div class="empty hidden-board"><div class="lock-big">📺</div><b>Watch the big screen!</b><br>
       ${mine ? 'Your design is in. The full results appear here after the winners are revealed.'
         : api.resultsHidden(session) ? 'Results are secret until the end. Keep designing and submit before the time runs out.'
-        : 'The live race is on the presenter’s screen. Keep improving your layout!'}</div>`;
+        : 'The live race is on the big screen. Keep improving your layout!'}</div>`;
     return;
   }
   knownIds = new Set();
@@ -699,13 +715,15 @@ function enterBoard() {
     const newIds = first ? new Set() : new Set(rows.filter(r => !knownIds.has(r.id)).map(r => r.id));
     rows.forEach(r => knownIds.add(r.id)); first = false;
     renderLeaderboard($('#board'), rows, { meId: mine?.id, newIds });
+    $('#podium').hidden = !session.revealed || !rows.length;
+    if (session.revealed) $('#podium').innerHTML = podiumHTML(rows, { meId: mine?.id });
     const me = rows.find(r => r.id === mine?.id);
     const box = $('#my-result');
     if (me) {
       box.hidden = false;
       box.innerHTML = `<div class="big">${me.total}</div>
         <div><b>${esc(me.team_name)}</b>, you are ranked <b>#${me.rank}</b> of ${rows.length}.<br>
-        <span class="muted">${me.rank === 1 ? 'You are currently leading! 🏆' : `${(rows[0].total - me.total).toFixed(1)} points behind the leader.`}</span></div>`;
+        <span class="muted">${me.rank === 1 ? (session.revealed ? 'You won! 🏆' : 'You are currently leading! 🏆') : `${(rows[0].total - me.total).toFixed(1)} points behind the ${session.revealed ? 'winner' : 'leader'}.`}</span></div>`;
     } else box.hidden = true;
   });
 }

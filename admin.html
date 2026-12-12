@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Presenter Console</title>
+  <title>Admin</title>
   <meta name="robots" content="noindex">
   <meta name="theme-color" content="#0d1117">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%230d1117'/%3E%3Cpath d='M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z' fill='%23f5a524'/%3E%3C/svg%3E">
@@ -28,11 +28,11 @@
   <header class="home-header">
     <div class="brand">
       <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#161c24"/><path d="M5 25V14l6 4v-4l6 4v-4l6 4V7h4v18z" fill="#f5a524"/></svg>
-      <div><div class="brand-title">Presenter Console</div><div class="brand-sub">Industrial Facility Design Challenge</div></div>
+      <div><div class="brand-title">Admin</div><div class="brand-sub">Industrial Facility Design Challenge</div></div>
     </div>
     <div class="row-gap">
       <span id="who" class="muted"></span>
-      <button class="btn ghost small" id="btn-present">Presenter screen</button>
+      <button class="btn ghost small" id="btn-present">Live round page</button>
       <button class="btn ghost small" id="btn-logout" hidden>Sign out</button>
     </div>
   </header>
@@ -40,7 +40,7 @@
   <!-- Login -->
   <main id="login-view" class="admin-main narrow" hidden>
     <form id="login-form" class="card">
-      <h2>Presenter sign-in <small>Use the account you created in Supabase → Authentication → Users.</small></h2>
+      <h2>Admin sign-in <small>Use the account you created in Supabase → Authentication → Users.</small></h2>
       <label class="field"><span>Email</span><input name="email" type="email" required autocomplete="username"></label>
       <label class="field"><span>Password</span><input name="password" type="password" required autocomplete="current-password"></label>
       <p class="error" id="login-error" hidden></p>
@@ -57,6 +57,7 @@
 
     <section class="admin-grid">
       <div class="card">
+        <button class="live-card" id="live-card" hidden><span class="lc-dot"></span><span id="live-card-text">Current round</span><b>Open live page →</b></button>
         <h2>Session</h2>
         <div class="session-line">
           <div><div class="muted small">Current session <span id="s-kind" class="kind-pill" hidden></span> <span id="s-play" class="muted small"></span></div><div id="s-name" class="s-name">—</div></div>
@@ -148,7 +149,7 @@
     </section>
   </main>
 
-  <!-- Presenter screen (fullscreen QR + leaderboard) -->
+  <!-- Live round page (fullscreen QR + timer + leaderboard) -->
   <div id="present" class="present" hidden>
     <div class="present-left">
       <div class="eyebrow">Scan to join</div>
@@ -157,6 +158,12 @@
       <div id="present-url" class="present-url"></div>
       <div id="present-status" class="status-pill big"></div>
       <div id="present-timer" class="present-timer" hidden></div>
+      <div id="present-addtime" class="present-addtime" hidden>
+        <span>Add time</span>
+        <button class="btn small" data-add="1">+1 min</button>
+        <button class="btn small" data-add="2">+2 min</button>
+        <button class="btn small" data-add="5">+5 min</button>
+      </div>
     </div>
     <div class="present-right">
       <h2 id="present-title">Live leaderboard</h2>
@@ -166,6 +173,7 @@
         <ul id="present-room-list" class="wait-list"></ul>
         <button class="btn primary present-go" id="present-go">▶ Start challenge</button>
       </div>
+      <div id="present-podium" class="podium-wrap" hidden></div>
       <div id="present-board" class="board"></div>
       <div id="present-hidden" class="present-hidden" hidden>
         <div style="font-size:64px">🔒</div>
@@ -177,7 +185,7 @@
         <button class="btn reveal" id="present-reveal">🏆 Reveal winners</button>
       </div>
     </div>
-    <button class="icon-btn present-close" id="present-close" aria-label="Close presenter screen"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    <button class="btn ghost present-close" id="present-close">← Main menu</button>
   </div>
 
   <!-- 3D layout viewer -->

@@ -589,3 +589,25 @@ svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width:
 .board-table.race td.team { min-width: 230px; }
 .board-table.race .tag { white-space: nowrap; }
 .waiting.expired { position: fixed; z-index: 60; }
+
+/* My design (after submitting): view-only */
+.locked-banner { background: #1f3a2c; color: #9ff0c0; border: 1px solid rgba(63,178,127,.5); }
+body.locked .bcard { cursor: default; }
+body.locked .bcard .bstate { visibility: hidden; }
+body.locked #tb-rotate, body.locked #tb-remove, body.locked #tb-reset, body.locked #btn-reset, body.locked .sel-bar { display: none !important; }
+body.locked .tool-sep:first-of-type { display: none; }
+
+/* Final results podium (phones + presenter) */
+.podium-wrap { margin-bottom: 18px; }
+.podium-res { display: grid; grid-template-columns: repeat(3, 1fr); align-items: end; gap: 12px; max-width: 720px; margin: 0 auto; }
+.pr-col { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.pr-medal { font-size: clamp(34px, 6vw, 56px); line-height: 1; }
+.pr-name { font-weight: 800; font-size: clamp(14px, 2.4vw, 20px); line-height: 1.2; word-break: break-word; }
+.pr-score { font: 800 clamp(18px, 3vw, 28px) var(--mono); color: var(--accent); }
+.pr-score small { font-size: .5em; color: var(--muted); }
+.pr-block { width: 100%; display: grid; place-items: center; border-radius: 12px 12px 0 0; font: 800 clamp(22px, 4vw, 40px) var(--mono); color: rgba(0,0,0,.45); }
+.pr-col.p1 .pr-block { height: 120px; background: linear-gradient(#ffe27a, #e8b400); }
+.pr-col.p2 .pr-block { height: 88px; background: linear-gradient(#eef3f8, #a9b6c6); }
+.pr-col.p3 .pr-block { height: 64px; background: linear-gradient(#f1b98a, #c26b2e); }
+.pr-col.me .pr-name { color: #9cc3f0; }
+body.locked .tool-sep:last-of-type { display: none; }
