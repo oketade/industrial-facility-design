@@ -1,0 +1,19 @@
+"""Local development server with caching disabled, so a normal reload always
+shows the latest files.  Usage:  python scripts/serve.py [port]  (default 8080)
+"""
+import http.server
+import os
+import sys
+
+
+class NoCacheHandler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store, must-revalidate')
+        super().end_headers()
+
+
+if __name__ == '__main__':
+    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+    os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+    print(f'Serving on http://127.0.0.1:{port}  (no cache)')
+    http.server.ThreadingHTTPServer(('127.0.0.1', port), NoCacheHandler).serve_forever()

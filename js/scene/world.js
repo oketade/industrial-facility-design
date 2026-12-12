@@ -175,9 +175,15 @@ export function createWorld(container, { panelOffset = true } = {}) {
     const wide = container.clientWidth > 760;
     return wide ? { x: 0, y: 0 } : { x: 0, y: 34 };
   };
+  // Narrow 3D areas (between the two side panels on a small laptop) need the camera further back.
+  const fit = base => {
+    if (container.clientWidth <= 760 && innerWidth <= 760) return base.phone;
+    const aspect = container.clientWidth / Math.max(1, container.clientHeight);
+    return base.wide * Math.min(1.5, Math.max(1, 1.45 / aspect));
+  };
   const views = {
-    overview: () => { const o = offset(); flyTo(SITE.width / 2 + o.x, SITE.height / 2 + 10 + o.y, container.clientWidth > 760 ? 300 : 470, { polar: 0.85, azimuth: -0.18 }); },
-    top: () => { const o = offset(); flyTo(SITE.width / 2 + o.x, SITE.height / 2 + o.y, container.clientWidth > 760 ? 270 : 520, { polar: 0.001, azimuth: 0 }); },
+    overview: () => { const o = offset(); flyTo(SITE.width / 2 + o.x, SITE.height / 2 + 10 + o.y, fit({ wide: 300, phone: 470 }), { polar: 0.85, azimuth: -0.18 }); },
+    top: () => { const o = offset(); flyTo(SITE.width / 2 + o.x, SITE.height / 2 + o.y, fit({ wide: 270, phone: 520 }), { polar: 0.001, azimuth: 0 }); },
   };
 
   return {

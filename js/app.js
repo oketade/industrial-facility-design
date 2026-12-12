@@ -240,6 +240,7 @@ function onPlacementMode(mode, id) {
 function onSelectBuilding(id) {
   $$('.bcard').forEach(li => li.classList.toggle('selected', li.dataset.id === id));
   const bar = $('#sel-bar');
+  $('#tb-rotate').disabled = $('#tb-remove').disabled = !id;
   if (!id) { bar.hidden = true; return; }
   const def = BUILDING_BY_ID[id];
   $('#sel-swatch').style.background = def.color;
@@ -306,6 +307,7 @@ function renderScorePanel() {
 }
 function setDock(open, { remember = true } = {}) {
   $('#score-dock').classList.toggle('collapsed', !open);
+  document.body.classList.toggle('dock-collapsed', !open);     // desktop: 3D view widens
   $('#dock-head').setAttribute('aria-expanded', String(open));
   $('#score-chip').classList.toggle('open', open);
   if (remember) store.set('ifd.dockOpen', open);
@@ -326,6 +328,14 @@ function bindDock() {
     else { ui.placement.select(li.dataset.focus); ui.placement.focusSelected(); }
   });
   setDock(store.get('ifd.dockOpen', true), { remember: false });
+  // Desktop: Submit sits at the bottom of the score panel. Phones: in the bottom sheet.
+  const mq = matchMedia('(max-width: 760px)');
+  const placeFooter = () => {
+    const foot = $('.panel-footer');
+    (mq.matches ? $('#panel') : $('#dock-foot')).appendChild(foot);
+  };
+  mq.addEventListener('change', placeFooter);
+  placeFooter();
 }
 
 function currentStage() {
@@ -381,6 +391,9 @@ function bindChallengeControls() {
   bindDock();
   $('#btn-rotate').addEventListener('click', () => placement.rotate());
   $('#btn-remove').addEventListener('click', () => placement.remove());
+  $('#tb-rotate').addEventListener('click', () => placement.rotate());
+  $('#tb-remove').addEventListener('click', () => placement.remove());
+  $('#tb-reset').addEventListener('click', () => $('#btn-reset').click());
   $('#btn-focus').addEventListener('click', () => placement.focusSelected());
   $('#btn-deselect').addEventListener('click', () => placement.select(null));
   $('#btn-reset').addEventListener('click', () => {
