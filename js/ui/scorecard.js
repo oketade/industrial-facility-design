@@ -64,6 +64,77 @@ const RULE_BREAKS = [
   'The Loading yard must touch a road.',
 ];
 
+// ---------------------------------------------------------------------------
+// Right-hand score dock (participant app). Returns { head, body } HTML.
+//   practice → live score ring, criteria with every sub-check, penalties, issues
+//   challenge (hidden) → lock ring, guideline accordions, rule-break issues
+// `open` = Set of criterion ids the user has expanded (kept across re-renders).
+// ---------------------------------------------------------------------------
+import { BUILDINGS } from '../data/buildings.js';
+
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+const tone = f => (f >= 0.75 ? 'good' : f >= 0.4 ? 'mid' : 'low');
+
+function ringSVG(frac, text, sub, cls) {
+  const R = 27, C = 2 * Math.PI * R, f = Math.max(0, Math.min(1, frac));
+  return `<span class="ring ${cls}">
+    <svg viewBox="0 0 64 64" aria-hidden="true"><circle class="trk" cx="32" cy="32" r="${R}"/>
+      <circle class="val" cx="32" cy="32" r="${R}" stroke-dasharray="${(C * f).toFixed(1)} ${C.toFixed(1)}"/></svg>
+    <b>${text}</b>${sub ? `<small>${sub}</small>` : ''}</span>`;
+}
+
+/** Issues list: unplaced buildings, rule breaks, outside boundary. */
+function issueItems(r, layout, hidden) {
+  const items = [];
+  for (const b of BUILDINGS) if (!layout[b.id]) items.push({ text: `${b.name} not placed yet`, place: b.id, kind: 'todo' });
+  for (const p of r.penalties) items.push({ text: p.label, pts: hidden ? null : p.points, kind: 'bad' });
+  for (const [id, list] of Object.entries(r.issues)) {
+    if (list.some(t => t.startsWith('Outside'))) items.push({ text: `${BUILDINGS.find(b => b.id === id).short} is outside the site boundary`, focus: id, kind: 'bad' });
+  }
+  return items;
+}
+function issuesHTML(items) {
+  return `<section class="dock-issues">
+    <h4>Layout issues <span>${items.length}</span></h4>
+    ${items.length ? `<ul>${items.map(i => `
+      <li class="${i.kind}" ${i.place ? `data-place="${i.place}"` : ''} ${i.focus ? `data-focus="${i.focus}"` : ''}>
+        <i></i><span>${esc(i.text)}</span>${i.pts != null ? `<b>${i.pts}</b>` : ''}</li>`).join('')}</ul>`
+      : '<p class="dock-ok">✓ No issues. Every facility is placed and no rule is broken.</p>'}
+  </section>`;
+}
+
+export function scoreDockHTML(r, layout, { hidden = false, open = new Set() } = {}) {
+  const items = issueItems(r, layout, hidden);
+  if (hidden) {
+    const head = `${ringSVG(r.placed / BUILDINGS.length, '🔒', `${r.placed}/${BUILDINGS.length}`, 'lock')}
+      <span class="dock-title"><b>Challenge round</b><small>Score is hidden until the reveal. Follow the guidelines below.</small></span>`;
+    const body = GUIDE.map((g, i) => {
+      const id = `g${i}`;
+      return `<details class="dcrit guide" data-id="${id}" ${open.has(id) ? 'open' : ''}>
+        <summary>${CHEV}<span class="dname">${g.name}</span><span class="dpts">${g.max} pts</span></summary>
+        <ul>${g.tips.map(t => `<li><i class="tip-dot"></i><div>${t}</div></li>`).join('')}</ul></details>`;
+    }).join('') + `
+      <details class="dcrit guide" data-id="gp" ${open.has('gp') ? 'open' : ''}><summary>${CHEV}<span class="dname">Penalties to avoid</span><span class="dpts"></span></summary>
+        <ul>${RULE_BREAKS.map(t => `<li class="no"><i class="tip-dot bad"></i><div>${t}</div></li>`).join('')}</ul></details>
+      ${issuesHTML(items)}`;
+    return { head, body, total: null };
+  }
+  const head = `${ringSVG(r.total / 100, Math.round(r.total), '/ 100', tone(r.total / 100))}
+    <span class="dock-title"><b>Live layout score</b><small>Recalculated on every change${r.penaltyTotal ? ` · penalties ${r.penaltyTotal}` : ''}</small></span>`;
+  const crit = r.criteria.map(c => {
+    const f = c.score / c.max;
+    return `<details class="dcrit" data-id="${c.id}" ${open.has(c.id) ? 'open' : ''}>
+      <summary>${CHEV}<span class="dname">${c.name}</span><span class="dpts"><b>${c.score}</b> / ${c.max}</span>
+        <span class="dbar ${tone(f)}"><i style="width:${f * 100}%"></i></span></summary>
+      <ul>${c.details.map(d => {
+        const df = d.max ? d.points / d.max : 0;
+        return `<li class="${d.ok ? 'ok' : df > 0 ? 'part' : 'no'}"><i class="sub-dot"></i>
+          <div><b>${esc(d.label)}</b><small>${esc(d.value)}</small></div><span class="sp">${d.points}/${d.max}</span></li>`;
+      }).join('')}</ul></details>`;
+  }).join('');
+  return { head, body: crit + issuesHTML(items), total: r.total };
+}
+
 export function guideHTML(r) {
   const warns = r.penalties.map(p => `<div><span>⚠ ${esc(p.label)}</span></div>`).join('');
   return `

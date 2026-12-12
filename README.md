@@ -16,7 +16,8 @@ Participants install nothing. It runs in any modern browser on phones, tablets a
 | `js/config.js` | **The only file you edit**: Supabase URL and anon key |
 | `js/data/` | Level data: site, roads and zones (`site.js`), building catalogue (`buildings.js`), reference solution |
 | `js/game/` | Rule engine (`scoring.js`), geometry, placement and interaction |
-| `js/scene/` | Three.js world: renderer/camera, campus environment, modular building kit, textures |
+| `js/scene/` | Three.js world: renderer/camera with photo sky lighting, campus environment, modular building kit, vehicles, traffic and other animation (`life.js`), textures |
+| `assets/tex/` | Photo-scanned CC0 textures and sky from Poly Haven (about 2 MB, see `assets/tex/CREDITS.md`) |
 | `js/net/api.js` | Supabase (online) or localStorage (offline) data layer |
 | `supabase/schema.sql` | Database tables and security policies |
 | `tests/` | Automated scoring tests (`node --test`) |
@@ -95,6 +96,22 @@ node scripts/optimise.js    # search for the best layout; prints its breakdown
 ```
 
 Add `?debug` to the URL to expose internals as `window.__ifd` in the console.
+Add `?quality=low` or `?quality=high` to override the automatic graphics level
+(low = phone mode: no ambient occlusion, fewer trees and cars, 30 fps cap).
+
+### What participants see
+
+- **Left panel:** the seven facilities (tap or drag to place) and the Site tab.
+- **Right panel: Live layout score.** A score ring, the five criteria (tap one to
+  see every sub-check, its points and what to do), and a *Layout issues* list
+  (unplaced buildings, rule breaks with their penalty). Tap an unplaced building
+  in the list to start placing it. The ▾ arrow folds the panel away while
+  building, and the choice is remembered. On phones the score button in the top
+  bar opens and closes it as a drop-down.
+- **Challenge rounds:** the ring shows a lock and the panel lists the guidelines
+  and rule breaks only, with no numbers, until the presenter reveals the winners.
+- **Traffic** button: switches the moving trucks, cars, forklift, people and
+  chimney smoke on or off (off saves battery on phones).
 
 ## 5. How the scoring works
 

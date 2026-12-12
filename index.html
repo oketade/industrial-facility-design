@@ -123,10 +123,19 @@
         <li data-stage="4"><button><b>4</b><span>Submit</span></button></li>
       </ol>
       <div class="timer-chip" id="timer-chip" hidden><span>⏱</span><b>0:00</b></div>
-      <button class="score-chip" id="score-chip" title="Open score breakdown">
+      <button class="score-chip" id="score-chip" title="Show or hide the score" aria-controls="score-dock">
         <span class="lbl">Score</span><span class="val" id="score-val">0</span><span class="max">/100</span>
+        <svg class="chip-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
       </button>
     </header>
+
+    <aside class="score-dock" id="score-dock" aria-label="Layout score">
+      <button class="dock-head" id="dock-head" aria-expanded="true" aria-controls="dock-body" title="Show or hide the score details">
+        <span class="dock-head-main" id="dock-head-main"></span>
+        <svg class="dock-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </button>
+      <div class="dock-body" id="dock-body"></div>
+    </aside>
 
     <div class="view-tools" role="toolbar" aria-label="View">
       <button class="tool" data-view="overview" title="Overview">
@@ -139,7 +148,10 @@
         <svg viewBox="0 0 24 24"><path d="M4 7h10l4 5-4 5H4z"/></svg><span>Labels</span></button>
       <button class="tool toggle" data-toggle="routes" title="Show material, truck and pedestrian routes">
         <svg viewBox="0 0 24 24"><path d="M4 18c4 0 4-12 8-12s4 12 8 12"/></svg><span>Routes</span></button>
+      <button class="tool toggle on" data-toggle="life" title="Moving trucks, forklifts, people and smoke">
+        <svg viewBox="0 0 24 24"><path d="M3 16h11V8h4l3 4v4h-2M3 16V6h11"/><circle cx="7" cy="17" r="2"/><circle cx="17" cy="17" r="2"/></svg><span>Traffic</span></button>
     </div>
+
 
     <div id="route-legend" class="route-legend" hidden>
       <span><i style="background:#4f8fd9"></i>Raw → production</span>
@@ -163,16 +175,12 @@
       <button class="sheet-handle" id="sheet-handle" aria-label="Expand or collapse panel"><span></span></button>
       <nav class="tabs" role="tablist">
         <button role="tab" data-tab="buildings" class="active">Buildings <span class="count" id="placed-count">0/7</span></button>
-        <button role="tab" data-tab="score">Score</button>
         <button role="tab" data-tab="site">Site</button>
       </nav>
       <div class="tab-body">
         <div class="tab-pane active" data-pane="buildings">
           <ul class="catalogue" id="catalogue"></ul>
           <button class="btn ghost small full" id="btn-reset">Reset layout</button>
-        </div>
-        <div class="tab-pane" data-pane="score">
-          <div id="score-panel"></div>
         </div>
         <div class="tab-pane" data-pane="site">
           <div class="site-info">

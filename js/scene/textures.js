@@ -1,11 +1,70 @@
 // ---------------------------------------------------------------------------
-// js/scene/textures.js — procedural textures drawn on <canvas>.
-// No image files to download → fast on mobile, nothing to host.
+// js/scene/textures.js — textures.
+//  • photo(): real photo-scanned PBR textures (CC0, Poly Haven, see
+//    assets/tex/CREDITS.md), shrunk to 512 px so phones load them fast.
+//  • tex.*: small procedural textures drawn on <canvas> (markings, signs...).
 // Every texture is cached, so each one is created only once.
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
 
 const cache = new Map();
+
+// ---- photo textures ---------------------------------------------------------
+export const TEX_BASE = new URL('../../assets/tex/', import.meta.url).href;
+const photoLoader = new THREE.TextureLoader();
+const photos = new Map();               // name → { img, waiting: Texture[] }
+let maxAniso = 8;
+let onPhotoLoad = () => {};
+/** Called by the world: anisotropic filtering level + "a texture arrived" hook. */
+export function configurePhotos({ anisotropy, onLoad }) {
+  if (anisotropy) maxAniso = anisotropy;
+  if (onLoad) onPhotoLoad = onLoad;
+}
+/**
+ * A photo texture with its own repeat. All repeats share one downloaded image.
+ * `linear` for data maps (normal maps), otherwise sRGB colour.
+ */
+export function photo(name, repeat = [1, 1], { linear = false } = {}) {
+  const k = `photo|${name}|${repeat}|${linear}`;
+  if (cache.has(k)) return cache.get(k);
+  let entry = photos.get(name);
+  if (!entry) {
+    entry = { img: null, waiting: [] };
+    photos.set(name, entry);
+    photoLoader.load(`${TEX_BASE}${name}.jpg`, t => {
+      entry.img = t.image;
+      for (const w of entry.waiting) { w.image = t.image; w.needsUpdate = true; }
+      entry.waiting.length = 0;
+      onPhotoLoad();
+    }, undefined, err => console.warn(`Texture ${name} failed to load`, err));
+  }
+  const t = new THREE.Texture();
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(repeat[0], repeat[1]);
+  t.anisotropy = maxAniso;
+  if (!linear) t.colorSpace = THREE.SRGBColorSpace;
+  if (entry.img) { t.image = entry.img; t.needsUpdate = true; } else entry.waiting.push(t);
+  cache.set(k, t);
+  return t;
+}
+
+/**
+ * Break up visible tiling on big surfaces (grass, fields): sample the colour
+ * map at three scales and blend. Cheap, and works on every phone.
+ */
+export function antiTile(material, scale = 0.21) {
+  material.onBeforeCompile = sh => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', `
+#ifdef USE_MAP
+  vec4 tA = texture2D( map, vMapUv );
+  vec4 tB = texture2D( map, vMapUv * ${scale.toFixed(3)} + vec2( 0.37, 0.11 ) );
+  vec4 tC = texture2D( map, vMapUv * 0.047 + vec2( 0.71, 0.53 ) );
+  diffuseColor *= mix( mix( tA, tB, 0.45 ), tC, 0.3 );
+#endif`);
+  };
+  material.customProgramCacheKey = () => `antiTile${scale}`;
+  return material;
+}
 
 function make(key, size, draw, { repeat = [1, 1], srgb = true } = {}) {
   const k = `${key}|${repeat}`;
@@ -129,6 +188,42 @@ export const tex = {
     for (let x = 28; x < w; x += 50) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h * 0.45); g.stroke(); }
     g.setLineDash([10, 8]); g.strokeStyle = '#ffffff';
     g.beginPath(); g.moveTo(0, h * 0.7); g.lineTo(w, h * 0.7); g.stroke();
+  }, { repeat: rep }),
+
+  // Soft round puff for chimney smoke and dust.
+  puff: () => make('puff', 64, (g, w, h) => {
+    const grd = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2);
+    grd.addColorStop(0, 'rgba(255,255,255,0.9)'); grd.addColorStop(0.45, 'rgba(255,255,255,0.45)'); grd.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grd; g.fillRect(0, 0, w, h);
+  }),
+
+  // Painted markings only (transparent background), laid over photo asphalt.
+  bayLines: (rep = [1, 1]) => make('bayLines', 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = 'rgba(240,240,232,0.92)';
+    for (let x = 0; x <= w; x += 256 / 10) g.fillRect(Math.min(x, w - 3), 0, 3, h * 0.42);
+    for (let x = 0; x <= w; x += 256 / 10) g.fillRect(Math.min(x, w - 3), h * 0.58, 3, h * 0.42);
+  }, { repeat: rep }),
+
+  yardLines: (rep = [1, 1]) => make('yardLines', 256, (g, w, h) => {
+    g.clearRect(0, 0, w, h);
+    g.strokeStyle = 'rgba(242,194,48,0.95)'; g.lineWidth = 3;
+    for (let x = 28; x < w; x += 50) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h * 0.45); g.stroke(); }
+    g.setLineDash([10, 8]); g.strokeStyle = 'rgba(255,255,255,0.9)';
+    g.beginPath(); g.moveTo(0, h * 0.7); g.lineTo(w, h * 0.7); g.stroke();
+  }, { repeat: rep }),
+
+  // Office glazing: tinted panes with mullions (reflections come from the sky map).
+  glazing: (rep = [1, 1]) => make('glazing', 256, (g, w, h) => {
+    g.fillStyle = '#8d969e'; g.fillRect(0, 0, w, h);                 // spandrel / frame
+    const r = rng(17);
+    for (let x = 0; x < 4; x++) {
+      const grd = g.createLinearGradient(0, 18, 0, h - 6);
+      const lit = r() > 0.75;
+      grd.addColorStop(0, lit ? '#b7cad8' : '#4f6a82'); grd.addColorStop(1, lit ? '#d9e5ee' : '#22384c');
+      g.fillStyle = grd; g.fillRect(x * 64 + 3, 22, 58, h - 28);
+    }
+    g.fillStyle = '#4b535b'; for (let x = 0; x <= w; x += 64) g.fillRect(x - 2, 0, 4, h);
   }, { repeat: rep }),
 
   // Striped/hatched overlay for restricted zones.

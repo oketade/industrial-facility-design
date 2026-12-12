@@ -4,10 +4,10 @@
 // ---------------------------------------------------------------------------
 import { BUILDINGS, BUILDING_BY_ID } from './data/buildings.js';
 import { TOUR } from './data/site.js';
-import { scoreLayout } from './game/scoring.js';
+import { scoreLayout, validateLayout } from './game/scoring.js';
 import * as api from './net/api.js';
 import { renderLeaderboard, esc } from './ui/leaderboard.js';
-import { scoreCardHTML, guideHTML } from './ui/scorecard.js';
+import { scoreDockHTML } from './ui/scorecard.js';
 import { showPhoneResult } from './ui/ceremony.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -233,6 +233,7 @@ function onPlacementMode(mode, id) {
       `Drop or click on the map to place the ${BUILDING_BY_ID[id].short} · R rotates · Esc cancels`;
     hint.hidden = false;
     setSheet(false);
+    if (isSheet()) setDock(false, { remember: false });   // phones: keep the map clear while placing
   } else hint.hidden = true;
 }
 
@@ -261,6 +262,7 @@ function onLayoutChange(layout) {
   const prev = result.total;
   result = scoreLayout(layout);
   ui.placement.setIssues(result.issues);
+  ui.campus?.setBlockedRoads(validateLayout(layout).roadHits.map(([, road]) => road));
   renderScoreChip(prev !== result.total);
   // Catalogue states
   $('#placed-count').textContent = `${result.placed}/${BUILDINGS.length}`;
@@ -285,14 +287,45 @@ function renderScoreChip(bump = false) {
   chip.querySelector('.lbl').textContent = hidden ? 'Guide' : 'Score';
   $('#score-val').textContent = hidden ? '🔒' : Math.round(result.total);
   chip.querySelector('.max').textContent = hidden ? '' : '/100';
-  chip.title = hidden ? 'Open the guidelines' : 'Open score breakdown';
-  if (bump && !hidden) { chip.classList.remove('bump'); void chip.offsetWidth; chip.classList.add('bump'); }
+  if (bump && !hidden) {
+    for (const el of [chip, $('#score-dock')]) { el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump'); }
+  }
 }
+
+// ---------- right-hand score dock (collapsible, remembers its state) ----------
+const dockCrit = new Set(store.get('ifd.dockCrit', ['flow', 'g0']));
 function renderScorePanel() {
   const hidden = hideScore();
-  $('#score-panel').innerHTML = hidden ? guideHTML(result) : scoreCardHTML(result);
-  $('[data-tab="score"]').textContent = hidden ? 'Guide' : 'Score';
+  const { head, body } = scoreDockHTML(result, ui?.placement?.getLayout() || {}, { hidden, open: dockCrit });
+  $('#dock-head-main').innerHTML = head;
+  const b = $('#dock-body'), keep = b.scrollTop;
+  b.innerHTML = body;
+  b.scrollTop = keep;
+  $('#score-dock').classList.toggle('challenge', hidden);
   renderScoreChip();
+}
+function setDock(open, { remember = true } = {}) {
+  $('#score-dock').classList.toggle('collapsed', !open);
+  $('#dock-head').setAttribute('aria-expanded', String(open));
+  $('#score-chip').classList.toggle('open', open);
+  if (remember) store.set('ifd.dockOpen', open);
+}
+const dockIsOpen = () => !$('#score-dock').classList.contains('collapsed');
+function bindDock() {
+  $('#dock-head').addEventListener('click', () => setDock(!dockIsOpen()));
+  $('#score-chip').addEventListener('click', () => setDock(!dockIsOpen()));
+  const body = $('#dock-body');
+  body.addEventListener('toggle', e => {
+    const d = e.target.closest?.('details[data-id]'); if (!d) return;
+    d.open ? dockCrit.add(d.dataset.id) : dockCrit.delete(d.dataset.id);
+    store.set('ifd.dockCrit', [...dockCrit]);
+  }, true);
+  body.addEventListener('click', e => {
+    const li = e.target.closest('li[data-place], li[data-focus]'); if (!li || !ui?.placement) return;
+    if (li.dataset.place) { ui.placement.startPlacing(li.dataset.place); if (isSheet()) setDock(false, { remember: false }); }
+    else { ui.placement.select(li.dataset.focus); ui.placement.focusSelected(); }
+  });
+  setDock(store.get('ifd.dockOpen', true), { remember: false });
 }
 
 function currentStage() {
@@ -345,7 +378,7 @@ function bindChallengeControls() {
   const { placement, world, campus } = ui;
   $$('.tabs button').forEach(b => b.addEventListener('click', () => openTab(b.dataset.tab)));
   $('#sheet-handle').addEventListener('click', () => setSheet($('#panel').classList.contains('collapsed')));
-  $('#score-chip').addEventListener('click', () => openTab('score'));
+  bindDock();
   $('#btn-rotate').addEventListener('click', () => placement.rotate());
   $('#btn-remove').addEventListener('click', () => placement.remove());
   $('#btn-focus').addEventListener('click', () => placement.focusSelected());
@@ -358,7 +391,9 @@ function bindChallengeControls() {
     grid: v => campus.setGrid(v),
     labels: v => { campus.setLabels(v); placement.setLabels(v); },
     routes: v => { placement.setRoutes(v); $('#route-legend').hidden = !v; },
+    life: v => { world.setLife(v); store.set('ifd.life', v); },
   };
+  if (store.get('ifd.life', true) === false) { $('[data-toggle="life"]').classList.remove('on'); world.setLife(false); }
   $$('[data-toggle]').forEach(b => b.addEventListener('click', () => {
     const on = !b.classList.contains('on'); b.classList.toggle('on', on); toggles[b.dataset.toggle](on);
   }));
@@ -367,7 +402,7 @@ function bindChallengeControls() {
     if (n === 1) { openTab('site'); startTour(); }
     if (n === 2) openTab('buildings');
     if (n === 3) {
-      openTab('score');
+      setDock(true);
       const r = $('[data-toggle="routes"]'); if (!r.classList.contains('on')) r.click();
     }
     if (n === 4) $('#btn-submit').click();
@@ -409,7 +444,7 @@ function openSubmit() {
   $('#dlg-summary').innerHTML = hideScore() ? `
     <div style="margin:10px 0">${who}
       <p class="muted">🔒 This is the challenge round: your score stays secret until the presenter reveals the winners.
-      ${r.penalties.length ? `<br><b style="color:#ff9a9d">⚠ Your layout still breaks ${r.penalties.length} rule${r.penalties.length > 1 ? 's' : ''}. Check the Guide tab before submitting.</b>` : ''}</p>
+      ${r.penalties.length ? `<br><b style="color:#ff9a9d">⚠ Your layout still breaks ${r.penalties.length} rule${r.penalties.length > 1 ? 's' : ''}. Check the guidelines in the right-hand panel before submitting.</b>` : ''}</p>
     </div>` : `
     <div style="margin:10px 0">${who}
       ${r.criteria.map(c => `<div class="sum-row"><span>${c.name}</span><b>${c.score} / ${c.max}</b></div>`).join('')}

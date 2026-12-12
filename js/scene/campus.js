@@ -5,10 +5,12 @@
 // whole environment costs only a few dozen draw calls on a phone.
 // ---------------------------------------------------------------------------
 import * as THREE from 'three';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { SITE } from '../data/site.js';
-import { tex, textTexture, labelScale } from './textures.js';
-import { mat, makeTruck } from './models.js';
+import { tex, photo, antiTile, textTexture, labelScale } from './textures.js';
+import { mat, M, makeTruck, makeCar, makePerson } from './models.js';
 import { toWorld } from './world.js';
+import { addTicker, pathFollower } from './life.js';
 
 const W = SITE.width, H = SITE.height;
 const std = (key, o) => mat(key, () => new THREE.MeshStandardMaterial(o));
@@ -40,10 +42,12 @@ export function buildCampus(world) {
   const labels = new THREE.Group(); labels.name = 'labels';
   const quality = world.quality;
 
-  // ---- terrain ----
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), std('grass', { map: tex.grass([80, 80]), roughness: 1 }));
+  // ---- terrain: photo-scanned grass, tiling broken up by multi-scale blending ----
+  const grassMat = (key, rep, color) => mat(key, () => antiTile(new THREE.MeshStandardMaterial({
+    color, map: photo('grass', rep), normalMap: photo('grass_n', rep, { linear: true }), roughness: 1 })));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(1600, 1600), grassMat('grass', [160, 160], '#dfe6d2'));
   ground.rotation.x = -Math.PI / 2; ground.receiveShadow = true; root.add(ground);
-  groundRect(root, 0, 0, W, H, std('plot', { map: tex.plot([12, 8]), roughness: 1 }), 0.02);
+  groundRect(root, 0, 0, W, H, grassMat('plot', [24, 16], '#f3f8e6'), 0.02);
 
   // ---- 5 m planning grid (toggle) ----
   const gridPts = [];
@@ -61,16 +65,27 @@ export function buildCampus(world) {
   grid.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(majorPts),
     new THREE.LineBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.3, depthWrite: false })));
 
-  // ---- roads (public + internal) ----
-  const asphalt = std('asphalt', { map: tex.asphalt([20, 20]), roughness: 0.95 });
+  // ---- roads (public + internal): photo asphalt, white edge lines, kerbs ----
+  const asphalt = (w, h) => std(`asph${Math.round(w)}x${Math.round(h)}`, {
+    map: photo('asphalt', [Math.max(1, Math.round(w / 10)), Math.max(1, Math.round(h / 10))]),
+    normalMap: photo('asphalt_n', [Math.max(1, Math.round(w / 10)), Math.max(1, Math.round(h / 10))], { linear: true }), roughness: 0.9 });
   const publicRoads = [
     [-700, 166, 900, 178],   // public road south
     [246, -700, 258, 900],   // public road east
     [115, 160, 125, 166],    // main gate driveway
     [240, 60, 246, 68],      // truck gate driveway
   ];
-  for (const r of publicRoads) groundRect(root, ...r, asphalt, 0.04);
-  for (const r of SITE.roads) groundRect(root, r.x0, r.y0, r.x1, r.y1, asphalt, 0.05);
+  for (const r of publicRoads) groundRect(root, ...r, asphalt(r[2] - r[0], r[3] - r[1]), 0.04);
+  for (const r of SITE.roads) groundRect(root, r.x0, r.y0, r.x1, r.y1, asphalt(r.x1 - r.x0, r.y1 - r.y0), 0.05);
+  const edge = std('edgeLine', { color: '#ecebe4', roughness: 0.7 });
+  for (const [x0, x1] of [[-700, 115], [125, 246], [258, 900]]) for (const y of [166.6, 177.4]) groundRect(root, x0, y - 0.12, x1, y + 0.12, edge, 0.075);
+  for (const [y0, y1] of [[-700, 60], [68, 166], [178, 900]]) for (const x of [246.6, 257.4]) groundRect(root, x - 0.12, y0, x + 0.12, y1, edge, 0.075);
+  groundRect(root, 14, 60.45, 115, 60.7, edge, 0.085); groundRect(root, 125, 60.45, 240, 60.7, edge, 0.085);
+  groundRect(root, 14, 67.3, 115, 67.55, edge, 0.085); groundRect(root, 125, 67.3, 240, 67.55, edge, 0.085);
+  groundRect(root, 115.45, 68, 115.7, 160, edge, 0.085); groundRect(root, 124.3, 68, 124.55, 160, edge, 0.085);
+  const kerb = std('kerb', { map: photo('concrete', [40, 1]), color: '#d9d9d4', roughness: 0.9 });
+  for (const [x0, x1] of [[-700, 115], [125, 246]]) boxAt(root, x1 - x0, 0.18, 0.4, kerb, (x0 + x1) / 2, 0.09, 165.8);
+  for (const [y0, y1] of [[-700, 60], [68, 166]]) { const k = boxAt(root, y1 - y0, 0.18, 0.4, kerb, 245.8, 0.09, (y0 + y1) / 2); k.rotation.y = Math.PI / 2; }
   // Centre-line dashes (instanced)
   const dashes = [];
   for (let x = -600; x < 900; x += 8) dashes.push([x, 172, 0]);
@@ -157,23 +172,97 @@ export function buildCampus(world) {
   buildTrees(root, trees, r);
 
   // ---- neighbouring sites (context: this is an industrial park) ----
-  const neighbour = std('neighbour', { color: '#c4c8cc', map: tex.cladding([8, 1]), roughness: 0.7, metalness: 0.2 });
-  const nroof = std('nroof', { color: '#7d858d', roughness: 0.8 });
-  for (const [x, y, w, d, h] of [[-110, 40, 60, 40, 11], [-100, 110, 40, 30, 8], [80, -110, 80, 45, 13], [160, -105, 40, 30, 9]]) {
-    boxAt(root, w, h, d, neighbour, x, h / 2, y);
-    boxAt(root, w + 0.5, 0.6, d + 0.5, nroof, x, h + 0.3, y);
-    groundRect(root, x - w / 2 - 10, y - d / 2 - 10, x + w / 2 + 10, y + d / 2 + 10, std('nyard', { color: '#8e908c', roughness: 1 }), 0.015);
-  }
-  // Farmland strips to the south
-  const fieldCols = ['#8c8a4a', '#6f8a3e', '#a39456', '#7a913f'];
-  for (let i = 0; i < 8; i++) groundRect(root, -300 + i * 70, 200, -235 + i * 70, 420, std(`field${i % 4}`, { color: fieldCols[i % 4], roughness: 1 }), 0.01);
+  const nCols = ['#b9c2ca', '#c9b9a3', '#9fb0bd', '#c4c8cc'];
+  [[-110, 40, 60, 40, 11], [-100, 110, 40, 30, 8], [80, -110, 80, 45, 13], [160, -105, 40, 30, 9]].forEach(([x, y, w, d, h], i) => {
+    boxAt(root, w, h, d, M.cladding(nCols[i], w / 6, h / 6), x, h / 2, y);
+    boxAt(root, w + 0.5, 0.6, d + 0.5, M.roof(w / 8, d / 8, '#8d959c'), x, h + 0.3, y);
+    groundRect(root, x - w / 2 - 10, y - d / 2 - 10, x + w / 2 + 10, y + d / 2 + 10, std(`nyard${i}`, { map: photo('concrete', [Math.round((w + 20) / 10), Math.round((d + 20) / 10)]), color: '#b4b4ae', roughness: 1 }), 0.015);
+  });
+  // Farmland strips to the south (same photo grass, tinted per crop)
+  const fieldCols = ['#e8d68a', '#c8e0a0', '#f0d9a0', '#d2e6a0'];
+  for (let i = 0; i < 8; i++) groundRect(root, -300 + i * 70, 200, -235 + i * 70, 420, grassMat(`field${i % 4}`, [7, 22], fieldCols[i % 4]), 0.01);
+
+  // ---- street lamps on the road edges (inside the road strips, so never in a plot) ----
+  const lamps = [];
+  for (let x = 24; x < 236; x += 26) if (Math.abs(x - 120) > 8) lamps.push([x, 60.3, Math.PI / 2]);
+  for (let y = 80; y < 158; y += 24) lamps.push([115.3, y, 0]);
+  buildLamps(root, lamps);
+
+  // ---- life: traffic on the public roads, a truck using the truck gate, people walking ----
+  const traffic = new THREE.Group(); traffic.name = 'traffic'; root.add(traffic);
+  const lane = (pts, speed, objs) => {
+    const path = pathFollower(pts.map(([x, y]) => { const c = toWorld(x, y); return [c.x, c.z]; }), { loop: false });
+    objs.forEach((o, i) => {
+      traffic.add(o);
+      let d = (i / objs.length) * path.length + i * 13;
+      const place = () => { const p = path.at(d % path.length); o.position.set(p.x, 0, p.z); o.rotation.y = p.heading + Math.PI; };
+      place();
+      addTicker(o, dt => { d += dt * speed; place(); });
+    });
+  };
+  const carCols = ['#e5e7ea', '#1e2226', '#8b939b', '#a83232', '#2f5d8c', '#40464d', '#f2f2f2'];
+  const vehicles = n => Array.from({ length: n }, (_, i) => (i % 3 === 1 ? makeTruck(['#d9603b', '#2f6db5', '#3d8b5a'][i % 3]) : makeCar(carCols[i % carCols.length])));
+  const few = quality.low ? 0.5 : 1;
+  lane([[-450, 169.2], [700, 169.2]].reverse(), 13, vehicles(Math.round(6 * few)));     // westbound
+  lane([[-450, 174.8], [700, 174.8]], 12, vehicles(Math.round(6 * few)));               // eastbound
+  lane([[249.2, -350], [249.2, 600]], 12, vehicles(Math.round(4 * few)));               // southbound
+  lane([[254.8, 600], [254.8, -350]], 13, vehicles(Math.round(4 * few)));               // northbound
+  // Delivery truck: in through the truck gate, along the logistics road, turn, back out.
+  const gateTruck = makeTruck('#e8a23a');
+  const gatePath = pathFollower([[249.2, -350], [249.2, 59], [243, 62], [40, 62], [26, 64], [40, 66], [243, 66], [254.8, 70], [254.8, -350], [249.2, -350]]
+    .map(([x, y]) => { const c = toWorld(x, y); return [c.x, c.z]; }));
+  let gd = 300; traffic.add(gateTruck);
+  addTicker(gateTruck, dt => {
+    gd += dt * 9;
+    const p = gatePath.at(gd), ahead = gatePath.at(gd + 6);
+    gateTruck.position.set(p.x, 0, p.z);
+    gateTruck.rotation.y = Math.atan2(ahead.x - p.x, ahead.z - p.z) + Math.PI;
+  });
+  // Staff walking the footpath between the main gate and the spine road
+  const vests = ['#f5a524', '#d6f23a', '#f5a524', '#ff7a2e', '#d6f23a'];
+  vests.slice(0, quality.low ? 3 : 5).forEach((v, i) => {
+    const p = makePerson(v); traffic.add(p);
+    const xs = i % 2 ? 126.7 : 127.8;
+    const path = pathFollower([[xs, 72], [xs, 160]].map(([x, y]) => { const c = toWorld(x, y); return [c.x, c.z]; }), { loop: false });
+    let d = i * 23, dir = i % 2 ? 1 : -1;
+    addTicker(p, (dt, t) => {
+      d += dt * 1.35 * dir;
+      if (d > path.length) { d = path.length; dir = -1; } else if (d < 0) { d = 0; dir = 1; }
+      const q = path.at(d); p.position.set(q.x, 0, q.z); p.rotation.y = dir > 0 ? Math.PI : 0;
+      p.userData.legs.forEach((l, k) => { l.rotation.x = Math.sin(t * 7 + i + k * Math.PI) * 0.45; });
+    });
+  });
 
   world.scene.add(root);
   return {
-    root, grid, labels, zones: zoneGroup,
+    root, grid, labels, zones: zoneGroup, traffic,
     setGrid(v) { grid.visible = v; world.requestRender(); },
     setLabels(v) { labels.visible = v; world.requestRender(); },
+    /** Hide internal traffic on roads that a building is blocking. */
+    setBlockedRoads(ids = []) {
+      const blocked = ids.includes('cross');
+      if (gateTruck.visible === blocked) { gateTruck.visible = !blocked; world.requestRender(); }
+    },
   };
+}
+
+function buildLamps(parent, spots) {
+  const steel = M.galv(), head = M.light();
+  const tmp = new THREE.Group();
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 8, 8), steel); pole.position.y = 4;
+  const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 1.8), steel); arm.position.set(0, 7.9, 0.85);
+  const lum = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.14, 0.8), head); lum.position.set(0, 7.85, 1.6);
+  tmp.add(pole, arm, lum); tmp.updateMatrixWorld(true);
+  const geo = list => mergeGeometries(list.map(m => { let g = m.geometry.clone().applyMatrix4(m.matrixWorld); if (g.index) g = g.toNonIndexed(); return g; }), false);
+  const poles = new THREE.InstancedMesh(geo([pole, arm]), steel, spots.length);
+  const heads = new THREE.InstancedMesh(geo([lum]), head, spots.length);
+  const o = new THREE.Object3D();
+  spots.forEach(([x, y, rot], i) => {
+    const c = toWorld(x, y); o.position.set(c.x, 0, c.z); o.rotation.y = rot === 0 ? Math.PI / 2 : 0; o.updateMatrix();
+    poles.setMatrixAt(i, o.matrix); heads.setMatrixAt(i, o.matrix);
+  });
+  poles.castShadow = true;
+  parent.add(poles, heads);
 }
 
 // ---- builders --------------------------------------------------------------
@@ -200,22 +289,55 @@ function buildFence(parent, segs, height, color, spacing = 3) {
   im.castShadow = true; parent.add(im);
 }
 
+/** Lumpy, organic crown: a few blobs, smooth-shaded, displaced by a fixed noise. */
+function crownGeometry() {
+  const parts = [[0, 0, 0, 2.6], [1.3, -0.4, 0.6, 1.8], [-1.1, -0.2, -0.8, 1.9], [0.1, 1.0, 0.2, 1.8]];
+  let g = mergeGeometries(parts.map(([x, y, z, rad]) => {
+    const s = new THREE.IcosahedronGeometry(rad, 1); s.translate(x, y, z); s.deleteAttribute('uv'); return s;
+  }), false);
+  g.deleteAttribute('normal');
+  g = mergeVertices(g, 1e-3);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    const k = 1 + 0.14 * Math.sin(x * 2.1 + y * 1.3) * Math.cos(z * 1.9 - y * 0.7) + 0.06 * Math.sin(x * 5.3 + z * 4.1);
+    p.setXYZ(i, x * k, y * k * 0.9, z * k);
+  }
+  g.computeVertexNormals();
+  return g;
+}
+function coniferGeometry() {
+  const tiers = [[0, 2.6, 4.2], [2.4, 2.0, 3.6], [4.4, 1.4, 3.0]].map(([y, r, h]) => { const c = new THREE.ConeGeometry(r, h, 9); c.translate(0, y + h / 2, 0); return c; });
+  return mergeGeometries(tiers, false);
+}
 function buildTrees(parent, pts, r) {
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.25, 0.35, 3, 6), std('trunk', { color: '#5a4632', roughness: 1 }), pts.length);
-  const crownA = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.8, 0), std('leafA', { color: '#4c6b33', roughness: 1, flatShading: true }), pts.length);
+  const decid = [], conif = [];
+  for (const p of pts) (r() < 0.28 ? conif : decid).push(p);
+  const trunkM = std('trunk', { color: '#5a4632', roughness: 1 });
+  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.22, 0.34, 3.4, 6), trunkM, pts.length);
+  const crown = new THREE.InstancedMesh(crownGeometry(), std('leafSoft', { color: '#ffffff', roughness: 1, envMapIntensity: 0.45 }), decid.length);
+  const cone = new THREE.InstancedMesh(coniferGeometry(), std('needles', { color: '#ffffff', roughness: 1, envMapIntensity: 0.45 }), conif.length);
   const o = new THREE.Object3D(), col = new THREE.Color();
-  pts.forEach(([x, y], i) => {
-    const s = 0.75 + r() * 0.7, c = toWorld(x, y);
-    o.position.set(c.x, 1.5 * s, c.z); o.rotation.set(0, r() * 6, 0); o.scale.setScalar(s); o.updateMatrix(); trunk.setMatrixAt(i, o.matrix);
-    o.position.set(c.x, 4.6 * s, c.z); o.scale.set(s, s * (1 + r() * 0.5), s); o.updateMatrix(); crownA.setMatrixAt(i, o.matrix);
-    crownA.setColorAt(i, col.setHSL(0.24 + r() * 0.06, 0.35 + r() * 0.15, 0.3 + r() * 0.12));
+  let ti = 0;
+  decid.forEach(([x, y], i) => {
+    const s = 0.7 + r() * 0.65, c = toWorld(x, y);
+    o.position.set(c.x, 1.7 * s, c.z); o.rotation.set(0, r() * 6, 0); o.scale.setScalar(s); o.updateMatrix(); trunk.setMatrixAt(ti++, o.matrix);
+    o.position.set(c.x, 5.2 * s, c.z); o.scale.set(s, s * (0.9 + r() * 0.35), s); o.updateMatrix(); crown.setMatrixAt(i, o.matrix);
+    crown.setColorAt(i, col.setHSL(0.25 + r() * 0.06, 0.5 + r() * 0.15, 0.1 + r() * 0.06));
   });
-  trunk.castShadow = crownA.castShadow = true;
-  parent.add(trunk, crownA);
+  conif.forEach(([x, y], i) => {
+    const s = 0.8 + r() * 0.6, c = toWorld(x, y);
+    o.position.set(c.x, 1.0 * s, c.z); o.rotation.set(0, r() * 6, 0); o.scale.set(s * 0.5, s * 0.6, s * 0.5); o.updateMatrix(); trunk.setMatrixAt(ti++, o.matrix);
+    o.position.set(c.x, 0.6 * s, c.z); o.scale.set(s, s * (1 + r() * 0.3), s); o.updateMatrix(); cone.setMatrixAt(i, o.matrix);
+    cone.setColorAt(i, col.setHSL(0.34 + r() * 0.04, 0.4 + r() * 0.1, 0.07 + r() * 0.04));
+  });
+  trunk.castShadow = crown.castShadow = cone.castShadow = true;
+  crown.receiveShadow = cone.receiveShadow = true;
+  parent.add(trunk, crown, cone);
 }
 
 function buildSubstation(parent, z) {
-  groundRect(parent, z.x0, z.y0, z.x1, z.y1, std('gravel', { map: tex.gravel([8, 6]), roughness: 1 }), 0.04);
+  groundRect(parent, z.x0, z.y0, z.x1, z.y1, std('gravel', { map: photo('gravel', [Math.round((z.x1 - z.x0) / 4), Math.round((z.y1 - z.y0) / 4)]), roughness: 1 }), 0.04);
   buildFence(parent, [[[z.x0 + 2, z.y0 + 2], [z.x1 - 2, z.y0 + 2]], [[z.x0 + 2, z.y1 - 2], [z.x1 - 2, z.y1 - 2]],
     [[z.x0 + 2, z.y0 + 2], [z.x0 + 2, z.y1 - 2]], [[z.x1 - 2, z.y0 + 2], [z.x1 - 2, z.y1 - 2]]], 2.6, '#8d959d', 2.5);
   const tf = std('transformer', { color: '#6f7a6a', roughness: 0.6, metalness: 0.4 });
@@ -255,7 +377,7 @@ function buildWetland(parent, z, quality) {
     i ? shape.lineTo(...p) : shape.moveTo(...p);
   }
   groundRect(parent, z.x0, z.y0, z.x1, z.y1, std('marsh', { color: '#55703d', roughness: 1 }), 0.035);
-  const water = new THREE.Mesh(new THREE.ShapeGeometry(shape), std('water', { map: tex.water([0.08, 0.08]), roughness: 0.08, metalness: 0.3, color: '#9cc3cf' }));
+  const water = new THREE.Mesh(new THREE.ShapeGeometry(shape), std('water', { map: tex.water([0.08, 0.08]), roughness: 0.04, metalness: 0.55, color: '#86aebb' }));
   water.rotation.x = -Math.PI / 2; water.position.set(c.x, 0.06, c.z); water.receiveShadow = true; parent.add(water);
   // Reeds around the edge
   const r = rng(5), n = Math.round(260 * quality.trees);
